@@ -33,3 +33,17 @@ execution:
   max_spread_points: null      # 데이터 분포 분석 후 설정
   max_slippage_points: null
   reject_if_stop_missing: true
+
+# Phase 3 가설 파라미터 (research/strategy_hypotheses.md) — 사전(a priori) 연구
+# 기본값이며 OFSV3의 실제 설정이 아니다. 미래 데이터 참조 없이 고정 (AS-09).
+hypotheses:
+  breakout_lookback_bars: 20       # H-01 (변형 10/20/40)
+  trend_sma_period: 200            # H-02
+  volume_ma_period: 20             # H-03
+  volume_threshold_ratio: 1.0      # H-03
+  atr_period: 14                   # H-04
+  volatility_block_quantile: 0.95  # H-04 — 훈련 구간 전용 계산
+  news_block_minutes: 15           # H-05 — 캘린더 소스 확정 전 메커니즘 테스트만
+  hedge_mode: "NETTING"            # H-07: NETTING | HEDGING | PARTIAL_HEDGE | NO_HEDGE
+  order_split_children: 1          # H-08 (실험값 3)
+  compounding: true                # H-10

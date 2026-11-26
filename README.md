@@ -34,7 +34,9 @@ Instagram `@huga_rux`가 소개한 XAUUSD 자동매매 시스템 `OFSV3`를, 공
 |---|---|
 | Phase 0 Evidence Ledger | **BLOCKED** — 캡처 원본 이미지 미공유 (`Downloads/ofsv3-evidence/` 대기). 스크리마만 선작성 |
 | Phase 1 플랫폼 판별 | **BLOCKED** — 이미지에 의존 |
-| Phase 2 회계 감사 | 진행 — `src/analytics/performance.py` + `research/performance_claim_audit.md` |
+| Phase 2 회계 감사 | 완료 — `src/analytics/performance.py` (19 테스트) + `research/performance_claim_audit.md` |
+| Phase 3 가설 명세서 | 완료 — `research/strategy_hypotheses.md` + `research/assumption_register.csv` + config `hypotheses:` |
+| Phase 4 데이터 (Dukascopy) | 다음 단계 — 이미지/MT5 없이 진행 가능 |
 | Phase 6 Pine / Phase 7 MQL5 | **게이트 잠김** — TradingView 플랜 / MT5 터미널+데모 확정 전까지 검증 유보(UNVERIFIED) |
 | MT5 환경 | 미설치 (2026-11-27 인벤토리 확인) |
 | Python | 3.14.6 |
