@@ -1,0 +1,16 @@
+{
+  "source": "plan.md §2.3 (v1.0, 2026-11-24) — CLAIMED social-media numbers",
+  "status": "CLAIMED",
+  "verification": "캡처 원본 이미지가 이 머신에 없음. plan.md 전사값이며 원본 재판독으로 검증되지 않음",
+  "start_jpy": 950000,
+  "start_usd": 6000,
+  "final_jpy": 8838947,
+  "final_usd": 55762,
+  "daily": [
+    {"label": "day1", "amount_jpy": 2241835, "claimed_max_dd_pct": 16},
+    {"label": "day2", "amount_jpy": 1689738, "claimed_max_dd_pct": 27},
+    {"label": "day3", "amount_jpy": 246011, "claimed_max_dd_pct": 18},
+    {"label": "day4", "amount_jpy": 2095529, "claimed_max_dd_pct": 9},
+    {"label": "day5", "amount_jpy": 2565834, "claimed_max_dd_pct": 29}
+  ]
+}

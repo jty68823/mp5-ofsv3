@@ -1,0 +1,35 @@
+# OFSV3 역설계 연구 — 단일 설정 파일 (설계 D1: config YAML 1개)
+# 초기 연구용 안전 기본값이며, OFSV3의 실제 설정이 아니다.
+# 비밀정보·계정 비밀번호·API 키는 절대 포함하지 않는다 (plan §11.1).
+
+instrument:
+  requested_symbol: "XAUUSD"
+  timeframe: "M15"
+  broker_symbol: null          # 브로커 실심볼 확인 전까지 null
+  account_currency: null       # 설계 OQ4: JPY 계좌 vs KRW 환산 미확인
+
+runtime:
+  mode: "backtest"             # backtest | dry_run | paper
+  live_trading_enabled: false  # 어떤 경로에서도 명시적 사용자 승인 전 false 고정
+  timezone: "UTC"
+  session_start: null          # 설계 OQ5: 세션 창 타임존 미확인
+  session_end: null
+
+risk:
+  risk_per_trade_pct: 0.25     # plan §8.1 연구용 보수 출발값
+  max_daily_loss_pct: 1.0
+  max_equity_drawdown_pct: 5.0
+  max_open_positions: 3
+  max_gross_lots: null         # 브로커 계약/마진 검증 전까지 미설정
+  max_net_exposure: null
+  allow_martingale: false      # 금지 — 변경 불가
+  allow_unbounded_grid: false  # 금지 — 변경 불가
+
+execution:
+  include_spread: true
+  include_slippage: true
+  include_commission: true
+  include_swap: true
+  max_spread_points: null      # 데이터 분포 분석 후 설정
+  max_slippage_points: null
+  reject_if_stop_missing: true

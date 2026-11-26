@@ -1,0 +1,14 @@
+# Python
+__pycache__/
+*.pyc
+.pytest_cache/
+.venv/
+*.egg-info/
+
+# 데이터 원본/정제본 — git에 올리지 않음 (plan §6.3 read-only 원본 정책)
+data/raw/
+data/processed/
+
+# 증거 원본 이미지는 git에 올리지 않음 (plan §10)
+evidence/screenshots/*
+!evidence/screenshots/.gitkeep
