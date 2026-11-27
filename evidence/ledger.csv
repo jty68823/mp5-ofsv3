@@ -23,3 +23,4 @@ E-021,세션 창 표기 상충: 오버레이 9:00~23:00 vs 본문 09:00~25:00,OB
 E-022,코드 프레임에 isHedge/isBuy/isSell/isStopLine/isTPLine/isEntryExtended 식별자,OBSERVED,높음,F-008,코드 장면,수동 OCR,false,헤지·SL·TP 시각화 로직 존재 시사 — 의미는 INFERRED
 E-023,이력 탭에 동일 손익값 반복(207.89×다수, 0.04×다수),OBSERVED,높음,F-003/F-001,이력 탭 profit 열,수동 OCR,false,해석 없음 — 사실 기록만
 E-024,Reels 메타데이터: huga_rux · 좋아요20/공유58/저장459 · 제목 【OFSV3オンライン移動・大口運用編】(再掲),OBSERVED,높음,F-007,Reels UI,수동 OCR,false,반응 대비 저장 비율 높음 — 해석 없음
+E-025,"사용자 MT5 Market Watch에 금 심볼 GOLD(3668.99/3669.54 · +2.90%) 및 접미사 없는 메이저(EURUSD 등) 표시",OBSERVED,높음,F-010,Market Watch 스냅샷,UTF-16 CSV 파싱,true,"금 심볼 이름 GOLD — OFSV3 캡처의 XAUUSDm(E-020)과 상충. 사용자 터미널 심볼 체계 확인 필요(Ctrl+U)"
