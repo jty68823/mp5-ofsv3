@@ -54,24 +54,27 @@ class SignalConfig:
     adx_threshold: float = 25.0                # ADX ≥ threshold → 추세, 미만 → 횡보
     atr_stop_multiple_trend: float = 3.0       # 추세 레짐 스탑 배수
     atr_stop_multiple_range: float = 1.5       # 횡보 레짐 스탑 배수
-    # --- 복합 레짐 (Phase 8f, AS-09 확장) ---
+    # --- 복합 레짐 (Phase 8f/8g, AS-09 확장) ---
     use_composite_regime: bool = False         # ADX 분류 → 레짐별 전용 진입/청산 로직
-    # 추세 레짐 파라미터 (ADX ≥ 25)
+    # 추세 레짐 파라미터 (ADX ≥ 25) — Phase 8g 기본값
     trend_atr_stop_mult: float = 3.0           # 추세: 와이드 스탑
-    trend_trailing_atr_mult: float = 2.0       # 추세: 트레일링 활성
-    trend_tp_r_multiples: tuple[tuple[float, float], ...] = ((2.0, 0.5),)  # R=2.0× 50% 익절
-    trend_max_hold_bars: int = 200             # 추세: 최대 보유 200봉
-    # 횡보 레짐 파라미터 (ADX < 25)
+    trend_trailing_atr_mult: float = 1.8       # 추세: 트레일링 1.8 (Phase 8g: 2.0→1.8 타이트)
+    trend_tp_r_multiples: tuple[tuple[float, float], ...] = ((1.8, 0.4),)  # R=1.8× 40% 익절 (8g: 2.0×50%→1.8×40%)
+    trend_max_hold_bars: int = 150             # 추세: 최대 보유 150봉 (8g: 200→150)
+    # 횡보 레짐 파라미터 (ADX < 25) — Phase 8g 기본값
     range_atr_stop_mult: float = 1.2           # 횡보: 타이트 스탑
     range_trailing_atr_mult: float | None = None  # 횡보: 트레일링 없음
     range_tp_r_multiples: tuple[tuple[float, float], ...] = ((1.0, 1.0),)  # R=1.0× 100% 익절
-    range_max_hold_bars: int = 48              # 횡보: 최대 보유 48봉 (12시간)
-    # 볼린저밴드 + RSI (횡보 진입용)
+    range_max_hold_bars: int = 36              # 횡보: 최대 보유 36봉 (8g: 48→36, 9시간)
+    # 볼린저밴드 + RSI (횡보 진입용) — Phase 8g 기본값
     bb_period: int = 20
     bb_mult: float = 2.0
     rsi_period: int = 14
-    rsi_oversold: float = 30.0
-    rsi_overbought: float = 70.0
+    rsi_oversold: float = 25.0                 # 과매도 25 (8g: 30→25 더 극단적)
+    rsi_overbought: float = 75.0               # 과매수 75 (8g: 70→75 더 극단적)
+    # Phase 8g 신규 필터 (횡보 레짐 전용)
+    range_bb_width_min_pct: float = 0.005      # BB 폭 ≥ 0.5% × close (좁은 밴드 차단)
+    range_adx_max: float = 20.0                # ADX ≤ 20 (강한 횡보만 허용, 20~25 불확실 구간 제외)
 
 
 def _tr(c: Candle, prev_close: float) -> float:
@@ -404,11 +407,12 @@ def _pullback_strategy(bars: list[Candle], i: int, n: int,
 def _composite_regime_strategy(bars: list[Candle], i: int, n: int,
                                 brk_hi: float, brk_lo: float, cur, a: float,
                                 cfg: SignalConfig, cache: dict) -> list[Intent]:
-    """Phase 8f: 복합 레짐 — ADX 분류 후 레짐별 전용 진입/청산 로직.
+    """Phase 8f/8g: 복합 레짐 — ADX 분류 후 레짐별 전용 진입/청산 로직.
 
-    레짐 분류:
-    - ADX ≥ 25 (추세): 브레이크아웃 진입 + ATR 3.0× 스탑 + 트레일링 2.0× + R=2.0×50% 익절 + 최대 200봉
-    - ADX < 25 (횡보): 볼린저밴드+RSI 평균회귀 진입 + ATR 1.2× 스탑 + 트레일링 없음 + R=1.0×100% 익절 + 최대 48봉
+    레짐 분류 (불변: ADX ≥ 25 추세, < 25 횡보):
+    - ADX ≥ 25 (추세): 브레이크아웃 진입 + ATR 3.0× 스탑 + 트레일링 1.8× + R=1.8×40% 익절 + 최대 150봉
+    - ADX < 25 (횡보): 볼린저밴드+RSI 평균회귀 진입 + ATR 1.2× 스탑 + 트레일링 없음 + R=1.0×100% 익절 + 최대 36봉
+      + Phase 8g 강화: BB 폭 ≥ 0.5% × close, RSI 25/75, ADX ≤ 20 추가 필터
     """
     # ADX로 현재 레짐 판단
     adx = adx_at(bars, i, cfg.adx_period)
@@ -417,22 +421,26 @@ def _composite_regime_strategy(bars: list[Candle], i: int, n: int,
 
     is_trend = adx >= cfg.adx_threshold
 
-    # --- 추세 레짐: 브레이크아웃 추종 ---
+    # --- 추세 레짐: 브레이크아웃 추종 (Phase 8g 미세조정) ---
     if is_trend:
         # 브레이크아웃 신호
         sig = 1 if cur.close > brk_hi else (-1 if cur.close < brk_lo else 0)
         if sig == 0 or (sig < 0 and not cfg.allow_short):
             return []
 
-        # 추세 레짐 전용 파라미터
+        # 추세 레짐 전용 파라미터 (SignalConfig 기본값 = Phase 8g 값)
         stop_mult = cfg.trend_atr_stop_mult
         trailing_mult = cfg.trend_trailing_atr_mult
         tp_r = cfg.trend_tp_r_multiples
         max_hold = cfg.trend_max_hold_bars
         tag = f"bo_trend{n}"
 
-    # --- 횡보 레짐: 볼린저밴드 + RSI 평균회귀 ---
+    # --- 횡보 레짐: 볼린저밴드 + RSI 평균회귀 (Phase 8g 필터 강화) ---
     else:
+        # Phase 8g: ADX ≤ 20 추가 확인 (강한 횡보만)
+        if adx > cfg.range_adx_max:
+            return []
+
         # BB + RSI 계산
         bb = bollinger_bands(bars, i, cfg.bb_period, cfg.bb_mult)
         rsi = rsi_at(bars, i, cfg.rsi_period)
@@ -440,9 +448,14 @@ def _composite_regime_strategy(bars: list[Candle], i: int, n: int,
             return []
         _, bb_upper, bb_lower = bb
 
-        # 롱: BB 하단 터치 + RSI 과매도
+        # Phase 8g: BB 폭 필터 (좁은 밴드 = 저변동 구간 진입 차단)
+        bb_width = (bb_upper - bb_lower) / cur.close
+        if bb_width < cfg.range_bb_width_min_pct:
+            return []
+
+        # 롱: BB 하단 터치 + RSI 과매도 (SignalConfig 기본값 = Phase 8g: 25.0)
         sig_long = (cur.close <= bb_lower) and (rsi <= cfg.rsi_oversold)
-        # 숏: BB 상단 터치 + RSI 과매수
+        # 숏: BB 상단 터치 + RSI 과매수 (SignalConfig 기본값 = Phase 8g: 75.0)
         sig_short = (cur.close >= bb_upper) and (rsi >= cfg.rsi_overbought) and cfg.allow_short
 
         if sig_long:
@@ -452,7 +465,7 @@ def _composite_regime_strategy(bars: list[Candle], i: int, n: int,
         else:
             return []
 
-        # 횡보 레짐 전용 파라미터
+        # 횡보 레짐 전용 파라미터 (SignalConfig 기본값 = Phase 8g 값)
         stop_mult = cfg.range_atr_stop_mult
         trailing_mult = cfg.range_trailing_atr_mult
         tp_r = cfg.range_tp_r_multiples
