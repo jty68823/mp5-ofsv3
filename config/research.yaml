@@ -5,14 +5,14 @@
 instrument:
   requested_symbol: "XAUUSD"
   timeframe: "M15"
-  broker_symbol: null          # 증거 심볼 XAUUSDm(E-020)과 XM 체계 일치 후보 — 터미널 확인 후 기입
+  broker_symbol: "GOLD"        # 사용자 XM 데모 터미널의 금 심볼(E-025/E-026) — XAUUSDm은 이 터미널에 없음
   account_currency: null       # 설계 OQ4: 주장 계좌 통화는 여전히 UNKNOWN (우리의 XM 데모는 JPY — 연구용 별도 계좌)
 
 data:
-  source: "dukascopy"          # datafeed.dukascopy.com 일별 tick (bi5) — 공개 피드
-  symbol: "XAUUSD"
+  source: "mt5_export"         # 기본: XM 데모 ExportHistory(GOLD M15) — Dukascopy는 429/경로 미검증으로 보류
+  symbol: "GOLD"               # 브로커 서버 심볼(E-026). Dukascopy 재개 시 XAUUSD로 되돌림
   start: "2026-01-01"          # 주장 운용 월(E-019) 포함 구간; 확장 가능
-  end: "2026-01-31"
+  end: "2026-11-27"
   raw_dir: "data/raw"          # 원본 bi5 캐시 (gitignore)
   processed_dir: "data/processed"
 
