@@ -1,0 +1,110 @@
+//+------------------------------------------------------------------+
+//| ExportHistory.mq5                                                |
+//| 독립 연구 도구 — 브로커 역사 캔들을 CSV로 내보낸다.               |
+//|                                                                  |
+//| 안전 경계: 이 스크립트에는 주문 함수(OrderSend/OrderPlace 등)가  |
+//| 전혀 없다. 데이터 읽기(FileOpen/CopyRates)만 수행한다.           |
+//| "OFSV3 원본"이 아니라 이 저장소의 독립 연구 구현물이다.          |
+//|                                                                  |
+//| 사용법:                                                          |
+//|  1) MT5에서 XAUUSD(또는 XAUUSDm) 차트를 연다.                    |
+//|  2) F7 → MetaEditor에서 이 파일을 MQL5\Scripts에 두고 컴파일.    |
+//|  3) 스크립트를 차트에 드래그 → 입력값 확인 → CSV 생성.           |
+//|  4) 산출물: %APPDATA%\MetaQuotes\Terminal\Common\Files\*.csv     |
+//+------------------------------------------------------------------+
+#property copyright "ofsv3-research (independent research tool)"
+#property version   "1.00"
+#property script_show_inputs
+
+input string          ExportSymbol    = "";                 // "" = 현재 차트 심볼
+input ENUM_TIMEFRAMES ExportTimeframe = PERIOD_M15;
+input datetime        DateFrom        = D'2026.01.01 00:00';// 시작(브로커 서버시간)
+input int             MaxBars         = 200000;             // 상한 안전장치
+input string          OutFileName     = "";                 // "" = 자동 생성
+
+void OnStart()
+{
+   string sym = (ExportSymbol == "") ? _Symbol : ExportSymbol;
+
+   //--- 심볼 존재 확인
+   if(!SymbolInfoInteger(sym, SYMBOL_SELECT))
+      SymbolSelect(sym, true);
+
+   //--- 캔들 수집 (CopyRates 호출 한도 대비 청크 루프)
+   MqlRates rates[];
+   ArrayResize(rates, 0);
+   datetime to     = TimeCurrent();
+   datetime cursor = DateFrom;
+   int      periodSec = PeriodSeconds(ExportTimeframe);
+   int      total  = 0;
+
+   while(cursor < to && total < MaxBars)
+   {
+      MqlRates chunk[];
+      ArraySetAsSeries(chunk, false);
+      int got = CopyRates(sym, ExportTimeframe, cursor, to, chunk);
+      if(got <= 0)
+      {
+         Print("CopyRates 종료: got=", got, " err=", GetLastError(),
+               " — 터미널 히스토리 다운로드(차트에서 해당 기간 스크롤)가 필요할 수 있습니다");
+         break;
+      }
+      ArrayResize(rates, total + got);
+      ArrayCopy(chunk, rates, total, 0, got);
+      total += got;
+      datetime next = chunk[got - 1].time + periodSec;
+      if(next <= cursor) break;   // 무진행 방지
+      cursor = next;
+   }
+
+   if(total == 0)
+   {
+      Print("내보낼 캔들 없음 — DateFrom/심볼 확인");
+      return;
+   }
+
+   //--- 파일명
+   string fname = OutFileName;
+   if(fname == "")
+      fname = StringFormat("ofsv3_export_%s_%s.csv", sym, EnumToString(ExportTimeframe));
+
+   int fh = FileOpen(fname, FILE_WRITE | FILE_CSV | FILE_COMMON, ',');
+   if(fh == INVALID_HANDLE)
+   {
+      Print("FileOpen 실패 err=", GetLastError());
+      return;
+   }
+
+   //--- 메타 헤더 (# 로 시작 — 로더가 주석으로 건너뛴다)
+   FileWrite(fh, "#meta_version", "1");
+   FileWrite(fh, "#symbol", sym);
+   FileWrite(fh, "#timeframe", EnumToString(ExportTimeframe));
+   FileWrite(fh, "#digits", IntegerToString((int)SymbolInfoInteger(sym, SYMBOL_DIGITS)));
+   FileWrite(fh, "#point", DoubleToString(SymbolInfoDouble(sym, SYMBOL_POINT), 8));
+   FileWrite(fh, "#contract_size", DoubleToString(SymbolInfoDouble(sym, SYMBOL_VOLUME), 2));
+   FileWrite(fh, "#swap_long", DoubleToString(SymbolInfoDouble(sym, SYMBOL_SWAP_LONG), 4));
+   FileWrite(fh, "#swap_short", DoubleToString(SymbolInfoDouble(sym, SYMBOL_SWAP_SHORT), 4));
+   FileWrite(fh, "#swap_mode", EnumToString((ENUM_SYMBOL_SWAP_MODE)SymbolInfoInteger(sym, SYMBOL_SWAP_MODE)));
+   FileWrite(fh, "#margin_initial", DoubleToString(SymbolInfoDouble(sym, SYMBOL_MARGIN_INITIAL), 2));
+   FileWrite(fh, "#spread_floating", BoolToString((bool)SymbolInfoInteger(sym, SYMBOL_SPREAD_FLOAT)));
+   FileWrite(fh, "#server_time_now", TimeToString(TimeCurrent(), TIME_DATE | TIME_SECONDS));
+   FileWrite(fh, "#exported_bars", IntegerToString(total));
+   FileWrite(fh, "#note", "times are BROKER SERVER time (timezone not asserted)");
+
+   //--- 헤더 + 데이터
+   FileWrite(fh, "time", "open", "high", "low", "close", "tick_volume", "spread_points");
+   for(int i = 0; i < total; i++)
+      FileWrite(fh,
+                TimeToString(rates[i].time, TIME_DATE | TIME_SECONDS),
+                DoubleToString(rates[i].open,  (int)SymbolInfoInteger(sym, SYMBOL_DIGITS)),
+                DoubleToString(rates[i].high,  (int)SymbolInfoInteger(sym, SYMBOL_DIGITS)),
+                DoubleToString(rates[i].low,   (int)SymbolInfoInteger(sym, SYMBOL_DIGITS)),
+                DoubleToString(rates[i].close, (int)SymbolInfoInteger(sym, SYMBOL_DIGITS)),
+                IntegerToString(rates[i].tick_volume),
+                IntegerToString(rates[i].spread));
+
+   FileClose(fh);
+   Print("완료: ", fname, " bars=", total,
+         " → Common\\Files (C:\\Users\\<user>\\AppData\\Roaming\\MetaQuotes\\Terminal\\Common\\Files)");
+}
+//+------------------------------------------------------------------+

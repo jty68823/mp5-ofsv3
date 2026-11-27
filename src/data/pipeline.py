@@ -228,6 +228,45 @@ def summarize_quality(symbol: str, start: dt.date, end: dt.date,
     return r
 
 
+# ---------------------------------------------------------------- broker CSV (MT5 ExportHistory.mq5 산출물)
+
+def load_broker_csv(path) -> tuple[dict, list[Candle]]:
+    """MT5 내보내기 CSV → (meta, candles). '#' 행은 메타 주석.
+
+    주의: 시간은 **브로커 서버 시간**(타임존 UNKNOWN)이므로 naive datetime로 둔다.
+    UTC로 확정하기 전에는 어떤 변환도 적용하지 않는다 (plan §0 원칙 9).
+    """
+    meta: dict[str, str] = {}
+    candles: list[Candle] = []
+    header_seen = False
+    with open(path, encoding="utf-8") as f:
+        for line in f:
+            line = line.strip()
+            if not line:
+                continue
+            if line.startswith("#"):
+                k, _, v = line[1:].partition(",")
+                meta[k] = v
+                continue
+            if not header_seen:
+                header_seen = True
+                continue
+            p = line.split(",")
+            candles.append(Candle(
+                open_time=dt.datetime.strptime(p[0], "%Y.%m.%d %H:%M:%S"),
+                open=float(p[1]), high=float(p[2]), low=float(p[3]), close=float(p[4]),
+                tick_volume=int(p[5]), avg_spread=float(p[6]),
+            ))
+    return meta, candles
+
+
+def candle_gaps(candles: list[Candle], timeframe_minutes: int) -> list[tuple[dt.datetime, dt.datetime, dt.timedelta]]:
+    """연속 봉에서 기대 간격과 다른 (앞봉, 뒤봉, 실제간격) 목록 — 결손/주말 구분용."""
+    expected = dt.timedelta(minutes=timeframe_minutes)
+    return [(a.open_time, b.open_time, b.open_time - a.open_time)
+            for a, b in zip(candles, candles[1:]) if b.open_time - a.open_time != expected]
+
+
 # ---------------------------------------------------------------- pipeline glue
 
 def run_pipeline(symbol: str, start: dt.date, end: dt.date,
