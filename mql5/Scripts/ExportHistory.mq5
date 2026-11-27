@@ -92,7 +92,7 @@ void OnStart()
    }
 
    //--- 메타 헤더 (# 로 시작 — 로더가 주석으로 건너뛴다)
-   FileWrite(fh, "#meta_version", "1");
+   FileWrite(fh, "#meta_version", "2");
    FileWrite(fh, "#symbol", sym);
    FileWrite(fh, "#timeframe", EnumToString(ExportTimeframe));
    FileWrite(fh, "#digits", IntegerToString((int)SymbolInfoInteger(sym, SYMBOL_DIGITS)));
@@ -103,6 +103,16 @@ void OnStart()
    FileWrite(fh, "#swap_mode", EnumToString((ENUM_SYMBOL_SWAP_MODE)SymbolInfoInteger(sym, SYMBOL_SWAP_MODE)));
    FileWrite(fh, "#margin_initial", DoubleToString(SymbolInfoDouble(sym, SYMBOL_MARGIN_INITIAL), 2));
    FileWrite(fh, "#spread_floating", SymbolInfoInteger(sym, SYMBOL_SPREAD_FLOAT) ? "true" : "false");
+   //--- meta v2: Phase 5 비용/마진/사이징 입력 (read-only — 주문 함수 없음)
+   FileWrite(fh, "#volume_min", DoubleToString(SymbolInfoDouble(sym, SYMBOL_VOLUME_MIN), 8));
+   FileWrite(fh, "#volume_max", DoubleToString(SymbolInfoDouble(sym, SYMBOL_VOLUME_MAX), 8));
+   FileWrite(fh, "#volume_step", DoubleToString(SymbolInfoDouble(sym, SYMBOL_VOLUME_STEP), 8));
+   FileWrite(fh, "#tick_value", DoubleToString(SymbolInfoDouble(sym, SYMBOL_TRADE_TICK_VALUE), 8));
+   FileWrite(fh, "#tick_size", DoubleToString(SymbolInfoDouble(sym, SYMBOL_TRADE_TICK_SIZE), 8));
+   FileWrite(fh, "#swap_rollover3d", EnumToString((ENUM_DAY_OF_WEEK)SymbolInfoInteger(sym, SYMBOL_SWAP_ROLLOVER3DAYS)));
+   FileWrite(fh, "#account_leverage", IntegerToString((int)AccountInfoInteger(ACCOUNT_LEVERAGE)));
+   FileWrite(fh, "#account_currency", AccountInfoString(ACCOUNT_CURRENCY));
+   FileWrite(fh, "#account_balance", DoubleToString(AccountInfoDouble(ACCOUNT_BALANCE), 2));
    FileWrite(fh, "#server_time_now", TimeToString(TimeCurrent(), TIME_DATE | TIME_SECONDS));
    FileWrite(fh, "#exported_bars", IntegerToString(total));
    FileWrite(fh, "#note", "times are BROKER SERVER time (timezone not asserted)");

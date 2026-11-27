@@ -37,6 +37,7 @@ Instagram `@huga_rux`가 소개한 XAUUSD 자동매매 시스템 `OFSV3`를, 공
 | Phase 2 회계 감사 | 완료 — `src/analytics/performance.py` (19 테스트) + `research/performance_claim_audit.md`. 신규 모순 E-018/E-021로 결론 강화 |
 | Phase 3 가설 명세서 | 완료 — H-01~H-10 + assumption_register(AS-12 신규) + config `hypotheses:` |
 | Phase 4 데이터 | **완료** — XM 데모 ExportHistory(GOLD M15) 21,475봉 (2026-01-02~11-27 서버시간) ingest: `data/processed/GOLD_M15.csv` + `research/broker_data_report.md` (32 테스트). Dukascopy는 429/경로 미검증으로 보류 |
+| Phase 5 백테스트 엔진 | **엔진 완료** — `src/backtest/engine.py` + `execution`/`risk`/`analytics/metrics` (62 테스트). 확정봉 신호→다음봉 open 체결(look-ahead 테스트로 강제), 스탑 우선·갭 open 체결, 스왑/수수료/마진 known-scenario 검증, 비용0 vs 비용포함 나란히 검증. 가정·한계: `research/backtest_assumptions.md`. 미수행: 실데이터 ablation 연결(다음 단계) |
 | Phase 6 Pine | **근거 소멸 — 우선순위 강등** — 사본에 Pine 증거 없음. TradingView 플랜 확인 전까지 게이트 잠금 유지 |
 | Phase 7 MQL5 | **게이트 해제** — MT5 터미널 + XM 데모계정(JPY Standard, 서버 XMTrading-MT5 3) 확인 (2026-11-27). 자격증명은 저장소에 보관하지 않음 |
 | MT5 환경 | 설치됨 (terminal64/MetaEditor64/metatester64) + 데모 로그인 완료. 브로커 XM → 증거 심볼 `XAUUSDm`(E-020)과 XM 접미사 체계 일치 후보 (INFERRED, 확인 필요) |

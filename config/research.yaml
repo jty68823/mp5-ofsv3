@@ -41,6 +41,19 @@ execution:
   max_spread_points: null      # 데이터 분포 분석 후 설정
   max_slippage_points: null
   reject_if_stop_missing: true
+  # Phase 5 비용 모델 입력 (research/backtest_assumptions.md §4)
+  commission_per_lot: 0.0      # UNKNOWN — XM Standard 실측 미확보, 스트레스 knob로만
+  slippage_points: 0.0         # UNKNOWN — 결정론적 adverse, 게이트 ③ 스트레스용
+  leverage: null               # UNKNOWN — meta 재수출로 확보 전까지 마진체크 생략
+  swap_triple_weekday: null    # UNKNOWN — SYMBOL_SWAP_ROLLOVER3DAYS 미수출
+  volume_step: 0.01            # 연구값 — broker meta로 교체 전까지 UNKNOWN
+  volume_min: 0.01
+  volume_max: 100.0
+
+backtest:
+  initial_balance: 10000.0     # 호가통화(USD) 기준 — 계좌통화 JPY 환전은 범위 밖 (assumptions §5)
+  cost_multiplier: 1.0         # 게이트 ③ 스트레스: 2.0
+  hedge_mode: "NETTING"        # H-07 기본
 
 # Phase 3 가설 파라미터 (research/strategy_hypotheses.md) — 사전(a priori) 연구
 # 기본값이며 OFSV3의 실제 설정이 아니다. 미래 데이터 참조 없이 고정 (AS-09).
