@@ -67,7 +67,7 @@ struct SPosition
    double         Volume;              // 랏
    double         EntryPrice;          // 진입가
    double         StopLoss;            // 손절가
-   double         EntryTime;           // 진입 시각 (datetime)
+   datetime       EntryTime;           // 진입 시각 (datetime)
    int            EntryBarIndex;       // 진입 봉 인덱스
    double         HighestPrice;        // 진입 후 최고가 (트레일링용)
    double         LowestPrice;         // 진입 후 최저가 (트레일링용)
@@ -84,7 +84,7 @@ class CEngine
 {
 private:
    SConfig        m_cfg;
-   CLogger        m_logger;
+   CLogger       *m_logger;            // 포인터로 변경 (동적 생성)
    SPosition      m_positions[];       // 시뮬 포지션 배열
    int            m_max_positions;     // 최대 포지션 수
    long           m_next_ticket;       // 다음 티켓 번호
@@ -121,7 +121,7 @@ public:
    void CEngine(const SConfig &cfg)
    {
       m_cfg = cfg;
-      m_logger = CLogger("paper_" + cfg.Symbol, LOG_INFO, true);
+      m_logger = new CLogger("paper_" + cfg.Symbol, LOG_INFO, true);
       m_max_positions = cfg.MaxPositions;
       m_next_ticket = 1000000;
       m_last_bar_time = 0;
@@ -142,8 +142,13 @@ public:
    //--- 소멸자
    void ~CEngine()
    {
-      m_logger.Info("Engine shutdown", StringFormat("bars=%d signals=%d orders=%d fills=%d",
-                  m_bars_processed, m_signals_generated, m_orders_sent, m_fills));
+      if(m_logger != NULL)
+      {
+         m_logger.Info("Engine shutdown", StringFormat("bars=%d signals=%d orders=%d fills=%d",
+                     m_bars_processed, m_signals_generated, m_orders_sent, m_fills));
+         delete m_logger;
+         m_logger = NULL;
+      }
    }
 
    //--- 초기화 (지표 생성)
@@ -153,7 +158,7 @@ public:
       m_handle_adx = iADX(m_cfg.Symbol, m_cfg.Timeframe, m_cfg.AdxPeriod);
       if(m_handle_adx == INVALID_HANDLE)
       {
-         m_logger.Error("Failed to create ADX handle", GetLastError());
+         if(m_logger != NULL) m_logger.Error("Failed to create ADX handle", GetLastError());
          return false;
       }
 
@@ -161,7 +166,7 @@ public:
       m_handle_atr = iATR(m_cfg.Symbol, m_cfg.Timeframe, 14);
       if(m_handle_atr == INVALID_HANDLE)
       {
-         m_logger.Error("Failed to create ATR handle", GetLastError());
+         if(m_logger != NULL) m_logger.Error("Failed to create ATR handle", GetLastError());
          return false;
       }
 
@@ -169,7 +174,7 @@ public:
       m_handle_bb = iBands(m_cfg.Symbol, m_cfg.Timeframe, m_cfg.RangeBbPeriod, 0, m_cfg.RangeBbMult, PRICE_CLOSE);
       if(m_handle_bb == INVALID_HANDLE)
       {
-         m_logger.Error("Failed to create BB handle", GetLastError());
+         if(m_logger != NULL) m_logger.Error("Failed to create BB handle", GetLastError());
          return false;
       }
 
@@ -177,12 +182,13 @@ public:
       m_handle_rsi = iRSI(m_cfg.Symbol, m_cfg.Timeframe, m_cfg.RangeRsiPeriod, PRICE_CLOSE);
       if(m_handle_rsi == INVALID_HANDLE)
       {
-         m_logger.Error("Failed to create RSI handle", GetLastError());
+         if(m_logger != NULL) m_logger.Error("Failed to create RSI handle", GetLastError());
          return false;
       }
 
-      m_logger.Info("Indicators initialized", StringFormat("ADX=%d ATR=%d BB=%d RSI=%d",
-                  m_handle_adx, m_handle_atr, m_handle_bb, m_handle_rsi));
+      if(m_logger != NULL)
+         m_logger.Info("Indicators initialized", StringFormat("ADX=%d ATR=%d BB=%d RSI=%d",
+                     m_handle_adx, m_handle_atr, m_handle_bb, m_handle_rsi));
       return true;
    }
 
@@ -211,7 +217,7 @@ public:
       // 6. 계좌 스냅샷 로그 (일일 1회 또는 포지션 변경 시)
       if(m_bars_processed % 96 == 0 || m_fills > 0) // 96봉 = 1일(M15)
       {
-         m_logger.LogAccountSnapshot(m_cfg.Symbol, m_cfg.Magic);
+         if(m_logger != NULL) m_logger.LogAccountSnapshot(m_cfg.Symbol, m_cfg.Magic);
       }
 
       m_last_bar_time = cur_bar_time;
@@ -221,8 +227,9 @@ public:
    //--- 일자 변경 체크 및 스왑 적용
    void CheckDayChange(const datetime cur_time)
    {
-      int cur_day = (int)TimeDayOfYear(cur_time);
-      int last_day = (int)TimeDayOfYear(m_last_day);
+      // TimeDayOfYear 대신 수동 계산
+      int cur_day = DayOfYear(cur_time);
+      int last_day = (m_last_day != 0) ? DayOfYear(m_last_day) : -1;
 
       if(m_last_day != 0 && cur_day != last_day)
       {
@@ -231,15 +238,33 @@ public:
          m_day_blocked = false;
          m_day_start_equity = AccountInfoDouble(ACCOUNT_EQUITY);
 
-         // 수요일 스왑 3배 (서버 시간 기준)
-         if(TimeDayOfWeek(cur_time) == m_cfg.SwapTripleWeekday)
+         // 수요일 스왑 3배 (서버 시간 기준) - TimeDayOfWeek는 MQL5에 없음, DayOfWeek 사용
+         if(DayOfWeek(cur_time) == m_cfg.SwapTripleWeekday)
          {
             ApplySwapTriple();
          }
 
-         m_logger.Info("New trading day", StringFormat("day=%d equity=%.2f", cur_day, m_day_start_equity));
+         if(m_logger != NULL)
+            m_logger.Info("New trading day", StringFormat("day=%d equity=%.2f", cur_day, m_day_start_equity));
       }
       m_last_day = cur_time;
+   }
+
+   //--- 헬퍼: 연중 일자 계산 (1~366)
+   int DayOfYear(const datetime dt)
+   {
+      MqlDateTime dt_struct;
+      TimeToStruct(dt, dt_struct);
+      // 1월 1일부터의 경과 일수 계산
+      int days_in_month[] = {31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31};
+      // 윤년 체크
+      if((dt_struct.year % 4 == 0 && dt_struct.year % 100 != 0) || (dt_struct.year % 400 == 0))
+         days_in_month[1] = 29;
+
+      int day_of_year = dt_struct.day;
+      for(int m = 0; m < dt_struct.mon - 1; m++)
+         day_of_year += days_in_month[m];
+      return day_of_year;
    }
 
    //--- 지표 버퍼 업데이트
@@ -249,7 +274,7 @@ public:
       int total = iBars(m_cfg.Symbol, m_cfg.Timeframe);
       if(total < need)
       {
-         m_logger.Warn("Insufficient bars", StringFormat("have=%d need=%d", total, need));
+         if(m_logger != NULL) m_logger.Warn("Insufficient bars", StringFormat("have=%d need=%d", total, need));
          return false;
       }
 
@@ -350,12 +375,13 @@ public:
 
       // 마진 체크
       double margin_req = GetMarginRequired(lots, entry_price);
-      double free_margin = AccountInfoDouble(ACCOUNT_FREEMARGIN);
+      double free_margin = AccountInfoDouble(ACCOUNT_MARGIN_FREE); // deprecated 수정
       if(margin_req > free_margin * 0.9) // 90% 안전 마진
       {
-         m_logger.LogEvent(EVT_RISK_BLOCK, m_cfg.Symbol, m_cfg.Magic, 0, dir, entry_price, lots,
-                          stop_price, 0, 0, 0, 0, equity, AccountInfoDouble(ACCOUNT_BALANCE),
-                          AccountInfoDouble(ACCOUNT_MARGIN), free_margin, "margin_insufficient");
+         if(m_logger != NULL)
+            m_logger.LogEvent(EVT_RISK_BLOCK, m_cfg.Symbol, m_cfg.Magic, 0, dir, entry_price, lots,
+                           stop_price, 0, 0, 0, 0, equity, AccountInfoDouble(ACCOUNT_BALANCE),
+                           AccountInfoDouble(ACCOUNT_MARGIN), free_margin, "margin_insufficient");
          return;
       }
 
@@ -389,11 +415,12 @@ public:
       m_fills++;
 
       // 로그
-      m_logger.LogEvent(EVT_SIGNAL, m_cfg.Symbol, m_cfg.Magic, pos.Ticket, dir, entry_price, lots,
-                       stop_price, 0, pos.RealizedPnl, 0, commission,
-                       equity, AccountInfoDouble(ACCOUNT_BALANCE),
-                       AccountInfoDouble(ACCOUNT_MARGIN), free_margin,
-                       StringFormat("%s entry %s lots=%.2f atr=%.5f", regime, tag, lots, atr));
+      if(m_logger != NULL)
+         m_logger.LogEvent(EVT_SIGNAL, m_cfg.Symbol, m_cfg.Magic, pos.Ticket, dir, entry_price, lots,
+                        stop_price, 0, pos.RealizedPnl, 0, commission,
+                        equity, AccountInfoDouble(ACCOUNT_BALANCE),
+                        AccountInfoDouble(ACCOUNT_MARGIN), free_margin,
+                        StringFormat("%s entry %s lots=%.2f atr=%.5f", regime, tag, lots, atr));
    }
 
    //--- 포지션 관리 (스탑/TP/트레일/최대보유/강제청산)
@@ -405,7 +432,7 @@ public:
 
       for(int i = ArraySize(m_positions) - 1; i >= 0; i--)
       {
-         SPosition &pos = m_positions[i];
+         SPosition pos = m_positions[i]; // 복사본 사용 (참조 대신)
 
          // 현재가 (방향별)
          double cur_price = (pos.Direction > 0) ? bid : ask;
@@ -470,8 +497,9 @@ public:
                new_stop = pos.HighestPrice - trail_dist;
                if(new_stop > pos.StopLoss)
                {
-                  pos.StopLoss = new_stop;
-                  m_logger.Debug("Trailing stop updated", StringFormat("ticket=%lld new_sl=%.5f", pos.Ticket, new_stop));
+                  m_positions[i].StopLoss = new_stop; // 원본 배열 업데이트
+                  if(m_logger != NULL)
+                     m_logger.Debug("Trailing stop updated", StringFormat("ticket=%lld new_sl=%.5f", pos.Ticket, new_stop));
                }
             }
             else
@@ -479,8 +507,9 @@ public:
                new_stop = pos.LowestPrice + trail_dist;
                if(new_stop < pos.StopLoss)
                {
-                  pos.StopLoss = new_stop;
-                  m_logger.Debug("Trailing stop updated", StringFormat("ticket=%lld new_sl=%.5f", pos.Ticket, new_stop));
+                  m_positions[i].StopLoss = new_stop; // 원본 배열 업데이트
+                  if(m_logger != NULL)
+                     m_logger.Debug("Trailing stop updated", StringFormat("ticket=%lld new_sl=%.5f", pos.Ticket, new_stop));
                }
             }
          }
@@ -498,9 +527,9 @@ public:
                   // 부분 청산 40%
                   double partial_lots = NormalizeDouble(pos.Volume * m_cfg.TrendTpRatio, 2);
                   ClosePartialPosition(i, partial_lots, cur_price, "PARTIAL_TP");
-                  pos.PartialTaken = true;
+                  m_positions[i].PartialTaken = true;
                   // 스탑을 진입가로 이동 (BE)
-                  pos.StopLoss = pos.EntryPrice;
+                  m_positions[i].StopLoss = pos.EntryPrice;
                }
             }
          }
@@ -530,11 +559,12 @@ public:
       double equity = AccountInfoDouble(ACCOUNT_EQUITY);
       double balance = AccountInfoDouble(ACCOUNT_BALANCE);
 
-      m_logger.LogEvent(EVT_EXIT, m_cfg.Symbol, m_cfg.Magic, pos.Ticket, pos.Direction, price, pos.Volume,
-                       pos.StopLoss, 0, net_pnl, pos.SwapAccum, pos.CommissionPaid,
-                       equity, balance, AccountInfoDouble(ACCOUNT_MARGIN),
-                       AccountInfoDouble(ACCOUNT_FREEMARGIN),
-                       StringFormat("%s close %s reason=%s r=%.2f", pos.Regime, pos.Tag, reason, net_pnl));
+      if(m_logger != NULL)
+         m_logger.LogEvent(EVT_EXIT, m_cfg.Symbol, m_cfg.Magic, pos.Ticket, pos.Direction, price, pos.Volume,
+                        pos.StopLoss, 0, net_pnl, pos.SwapAccum, pos.CommissionPaid,
+                        equity, balance, AccountInfoDouble(ACCOUNT_MARGIN),
+                        AccountInfoDouble(ACCOUNT_MARGIN_FREE),
+                        StringFormat("%s close %s reason=%s r=%.2f", pos.Regime, pos.Tag, reason, net_pnl));
 
       // 배열에서 제거
       for(int j = idx; j < ArraySize(m_positions) - 1; j++)
@@ -549,20 +579,21 @@ public:
    {
       if(idx < 0 || idx >= ArraySize(m_positions)) return;
 
-      SPosition &pos = m_positions[idx];
+      SPosition pos = m_positions[idx];
       if(lots >= pos.Volume) { ClosePosition(idx, price, reason); return; }
 
       double pnl = (price - pos.EntryPrice) * pos.Direction * lots * GetTickValue();
       double net_pnl = pnl; // 부분청산은 스왑/수수료 비례 배분 생략 (단순화)
 
-      pos.Volume -= lots;
-      pos.RealizedPnl += net_pnl;
+      m_positions[idx].Volume -= lots;
+      m_positions[idx].RealizedPnl += net_pnl;
 
-      m_logger.LogEvent(EVT_EXIT, m_cfg.Symbol, m_cfg.Magic, pos.Ticket, pos.Direction, price, lots,
-                       pos.StopLoss, 0, net_pnl, 0, 0,
-                       AccountInfoDouble(ACCOUNT_EQUITY), AccountInfoDouble(ACCOUNT_BALANCE),
-                       AccountInfoDouble(ACCOUNT_MARGIN), AccountInfoDouble(ACCOUNT_FREEMARGIN),
-                       StringFormat("%s partial %s reason=%s lots=%.2f remain=%.2f", pos.Regime, pos.Tag, reason, lots, pos.Volume));
+      if(m_logger != NULL)
+         m_logger.LogEvent(EVT_EXIT, m_cfg.Symbol, m_cfg.Magic, pos.Ticket, pos.Direction, price, lots,
+                        pos.StopLoss, 0, net_pnl, 0, 0,
+                        AccountInfoDouble(ACCOUNT_EQUITY), AccountInfoDouble(ACCOUNT_BALANCE),
+                        AccountInfoDouble(ACCOUNT_MARGIN), AccountInfoDouble(ACCOUNT_MARGIN_FREE),
+                        StringFormat("%s partial %s reason=%s lots=%.2f remain=%.2f", pos.Regime, pos.Tag, reason, lots, m_positions[idx].Volume));
    }
 
    //--- 스왑 3배 적용 (수요일)
@@ -570,13 +601,14 @@ public:
    {
       for(int i = 0; i < ArraySize(m_positions); i++)
       {
-         SPosition &pos = m_positions[i];
+         SPosition pos = m_positions[i];
          double swap_per_lot = GetSwapPerLot(pos.Direction);
          double swap = swap_per_lot * pos.Volume * 3; // 3배
-         pos.SwapAccum += swap;
+         m_positions[i].SwapAccum += swap;
          // 에쿼티 반영 (시뮬)
       }
-      m_logger.Info("Triple swap applied", StringFormat("positions=%d", ArraySize(m_positions)));
+      if(m_logger != NULL)
+         m_logger.Info("Triple swap applied", StringFormat("positions=%d", ArraySize(m_positions)));
    }
 
    //--- 헬퍼: 최고가/최저가 (최근 N봉, 현재 봉 제외)
@@ -611,7 +643,9 @@ public:
    //--- 헬퍼: 필요 마진
    double GetMarginRequired(double lots, double price)
    {
-      return OrderCalcMargin(ORDER_TYPE_BUY, m_cfg.Symbol, lots, price);
+      double margin = 0;
+      OrderCalcMargin(ORDER_TYPE_BUY, m_cfg.Symbol, lots, price, margin);
+      return margin;
    }
 
    //--- 헬퍼: 스왑 (포인트 → 화폐)
