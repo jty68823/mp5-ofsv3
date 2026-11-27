@@ -8,8 +8,9 @@
 //|                                                                  |
 //| 사용법:                                                          |
 //|  1) MT5에서 XAUUSD(또는 XAUUSDm) 차트를 연다.                    |
-//|  2) F7 → MetaEditor에서 이 파일을 MQL5\Scripts에 두고 컴파일.    |
-//|  3) 스크립트를 차트에 드래그 → 입력값 확인 → CSV 생성.           |
+//|  2) 컴파일은 저장소 CLI로 완료됨(.ex5 준비됨).                    |
+//|  3) MT5 터미널에서 Ctrl+N(네비게이터) → 스크립트 →                |
+//|     ExportHistory를 XAUUSDm M15 차트에 드래그 → CSV 생성.        |
 //|  4) 산출물: %APPDATA%\MetaQuotes\Terminal\Common\Files\*.csv     |
 //+------------------------------------------------------------------+
 #property copyright "ofsv3-research (independent research tool)"
@@ -81,12 +82,12 @@ void OnStart()
    FileWrite(fh, "#timeframe", EnumToString(ExportTimeframe));
    FileWrite(fh, "#digits", IntegerToString((int)SymbolInfoInteger(sym, SYMBOL_DIGITS)));
    FileWrite(fh, "#point", DoubleToString(SymbolInfoDouble(sym, SYMBOL_POINT), 8));
-   FileWrite(fh, "#contract_size", DoubleToString(SymbolInfoDouble(sym, SYMBOL_VOLUME), 2));
+   FileWrite(fh, "#contract_size", DoubleToString(SymbolInfoDouble(sym, SYMBOL_TRADE_CONTRACT_SIZE), 2));
    FileWrite(fh, "#swap_long", DoubleToString(SymbolInfoDouble(sym, SYMBOL_SWAP_LONG), 4));
    FileWrite(fh, "#swap_short", DoubleToString(SymbolInfoDouble(sym, SYMBOL_SWAP_SHORT), 4));
    FileWrite(fh, "#swap_mode", EnumToString((ENUM_SYMBOL_SWAP_MODE)SymbolInfoInteger(sym, SYMBOL_SWAP_MODE)));
    FileWrite(fh, "#margin_initial", DoubleToString(SymbolInfoDouble(sym, SYMBOL_MARGIN_INITIAL), 2));
-   FileWrite(fh, "#spread_floating", BoolToString((bool)SymbolInfoInteger(sym, SYMBOL_SPREAD_FLOAT)));
+   FileWrite(fh, "#spread_floating", SymbolInfoInteger(sym, SYMBOL_SPREAD_FLOAT) ? "true" : "false");
    FileWrite(fh, "#server_time_now", TimeToString(TimeCurrent(), TIME_DATE | TIME_SECONDS));
    FileWrite(fh, "#exported_bars", IntegerToString(total));
    FileWrite(fh, "#note", "times are BROKER SERVER time (timezone not asserted)");
