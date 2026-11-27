@@ -1,7 +1,7 @@
 {
   "source": "plan.md §2.3 (v1.0, 2026-11-24) — CLAIMED social-media numbers",
   "status": "CLAIMED",
-  "verification": "캡처 원본 이미지가 이 머신에 없음. plan.md 전사값이며 원본 재판독으로 검증되지 않음",
+  "verification": "캡처 사본 9장(F-001~F-009, ChatGPT 재저장) 판독 완료 — plan §2.3 숫자는 F-001~F-006 오버레이 문구와 일치하나 CLAIMED 지위 유지. 원본 미검증(verified_against_original=false)이며 이력 탭 요약(E-018)과 스케일 상충",
   "start_jpy": 950000,
   "start_usd": 6000,
   "final_jpy": 8838947,

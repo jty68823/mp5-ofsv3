@@ -28,17 +28,18 @@ Instagram `@huga_rux`가 소개한 XAUUSD 자동매매 시스템 `OFSV3`를, 공
 | UNKNOWN | 알지 못함 — 모르는 채로 둔다 |
 | TESTED | 이 저장소의 코드/테스트로 검증됨 |
 
-## 현재 상태 (2026-11-27)
+## 현재 상태 (2026-11-27, 증거 사본 9장 판독 후)
 
 | 항목 | 상태 |
 |---|---|
-| Phase 0 Evidence Ledger | **BLOCKED** — 캡처 원본 이미지 미공유 (`Downloads/ofsv3-evidence/` 대기). 스크리마만 선작성 |
-| Phase 1 플랫폼 판별 | **BLOCKED** — 이미지에 의존 |
-| Phase 2 회계 감사 | 완료 — `src/analytics/performance.py` (19 테스트) + `research/performance_claim_audit.md` |
-| Phase 3 가설 명세서 | 완료 — `research/strategy_hypotheses.md` + `research/assumption_register.csv` + config `hypotheses:` |
-| Phase 4 데이터 (Dukascopy) | 다음 단계 — 이미지/MT5 없이 진행 가능 |
-| Phase 6 Pine / Phase 7 MQL5 | **게이트 잠김** — TradingView 플랜 / MT5 터미널+데모 확정 전까지 검증 유보(UNVERIFIED) |
-| MT5 환경 | 미설치 (2026-11-27 인벤토리 확인) |
+| Phase 0 Evidence Ledger | **완료(사본 기준)** — F-001~F-009 해시 등록, E-001~E-024 장부 기입. 전부 `verified_against_original=false` (ChatGPT 재저장 사본) |
+| Phase 1 플랫폼 판별 | **완료** — MT5/MQL5 (OBSERVED, 사본 기준). 코드 프레임은 MQL5 API(E-010 정정), Pine 증거 없음 → E-012 UNSUPPORTED |
+| Phase 2 회계 감사 | 완료 — `src/analytics/performance.py` (19 테스트) + `research/performance_claim_audit.md`. 신규 모순 E-018/E-021로 결론 강화 |
+| Phase 3 가설 명세서 | 완료 — H-01~H-10 + assumption_register(AS-12 신규) + config `hypotheses:` |
+| Phase 4 데이터 (Dukascopy) | 다음 단계 |
+| Phase 6 Pine | **근거 소멸 — 우선순위 강등** — 사본에 Pine 증거 없음. TradingView 플랜 확인 전까지 게이트 잠금 유지 |
+| Phase 7 MQL5 | **게이트 절반 해제** — MT5 터미널 설치 확인 (`C:\Program Files\MetaTrader 5`), 계정 미로그인 → 데모 계정 확정 필요 |
+| MT5 환경 | 설치됨 (terminal64/MetaEditor64/metatester64). 계정 ini 없음 = 데모/실계정 미설정 (2026-11-27 확인) |
 | Python | 3.14.6 |
 
 ## 실행

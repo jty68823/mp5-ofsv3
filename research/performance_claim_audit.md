@@ -1,8 +1,8 @@
 # 성과 주장 회계 감사 — plan §2.3 수치
 
-- 생성: 2026-11-26 18:51 UTC · `scripts/run_claim_audit.py` (재실행으로 재생성 가능)
+- 생성: 2026-11-27 09:49 UTC · `scripts/run_claim_audit.py` (재실행으로 재생성 가능)
 - 입력 출처: `tests/fixtures/plan_2_3_claims.json` — plan.md §2.3 전사본
-- 입력 검증 상태: **CLAIMED / 검증 UNKNOWN** — 캡처 원본 이미지가 이 머신에 없음. plan.md 전사값이며 원본 재판독으로 검증되지 않음
+- 입력 검증 상태: **CLAIMED / 검증 UNKNOWN** — 캡처 사본 9장(F-001~F-009, ChatGPT 재저장) 판독 완료 — plan §2.3 숫자는 F-001~F-006 오버레이 문구와 일치하나 CLAIMED 지위 유지. 원본 미검증(verified_against_original=false)이며 이력 탭 요약(E-018)과 스케일 상충
 - 계산 상태: **TESTED** — `tests/unit/test_performance.py` 통과 기준
 
 ## 1. 주장 수치 원문 (CLAIMED)

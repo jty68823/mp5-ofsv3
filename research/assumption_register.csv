@@ -1,12 +1,13 @@
 assumption_id,content,basis,status,affects,resolution_path
-AS-01,M15가 주요 운용 시간봉이다,plan E-002 (원본 미검증),INFERRED/UNKNOWN 연결,신호 주기·패리티 bar_time,원본 이미지 재판독 (Phase 1)
-AS-02,Breakout 라벨은 N봉 돌파형 진입을 시사한다,plan E-009 (원본 미검증),INFERRED,H-01 규칙 형태,원본 판독 + 거래내역 추출
-AS-03,AutoLot은 위험예산 기반이다 (대체: 고정 비율),plan §8.2 산식 선택,INFERRED,H-06 구현,거래내역 lot-Equity 관계 검증 (데이터 필요)
-AS-04,両建て는 반대 포지션 허용을 의미한다,plan E-006,CLAIMED,H-07 모드 실험,계좌 모드 확인 (MT5 데모)
-AS-05,거래 세션 창이 존재한다,plan §3.1 #9,CLAIMED/타임존 UNKNOWN,H-09 (현재 null),게시물 원문 판독 (A-02)
-AS-06,경제지표 회피가 존재한다,plan E-007,CLAIMED,H-05,캘린더 소스 확정 + 원문 판독
+AS-01,M15가 주요 운용 시간봉이다,차트 제목 "XAUUSDm,M15" (F-001~F-005 사본),라벨 OBSERVED / "주요 주기" 해석은 INFERRED,신호 주기·패리티 bar_time,원본 이미지 확인 (A-0 전제)
+AS-02,Breakout 라벨은 N봉 돌파형 진입을 시사한다,차트 라벨 Breakout Long/Short·BO_S_X·BO_L_X OBSERVED (F-001~F-005). 단 생성 경로 UNKNOWN(A-08),라벨 OBSERVED / 규칙 형태 INFERRED,H-01 규칙 형태,거래내역과 라벨 시각 대조 (데이터 필요)
+AS-03,AutoLot은 위험예산 기반이다 (대체: 고정 비율),plan §8.2 산식 선택. 오버레이 상단이 일자별 10/12/8로 다름(E-005),INFERRED,H-06 구현,거래내역 lot-Equity 관계 검증 (데이터 필요)
+AS-04,両建て는 반대 포지션 허용을 의미한다,오버레이·차트 라벨 OBSERVED + 코드 isHedge 식별자 OBSERVED (F-008). 의미는 여전히 CLAIMED,H-07 모드 실험,계좌 모드 확인 (MT5 데모 — 터미널 설치됨·계정 미로그인)
+AS-05,거래 세션 창이 존재한다,슬라이드 9:00~23:00 vs 본문 09:00~25:00 — 두 CLAIMED 값 상충 (E-021),문구 OBSERVED / 값 상충·타임존 UNKNOWN,H-09 (계속 null),원본 게시물 재판독 (A-02)
+AS-06,경제지표 회피가 존재한다,오버레이 指標避け + 본문 重要指標前後の移動制限 OBSERVED (F-006/F-009),문구 OBSERVED / 규칙 CLAIMED,H-05,캘린더 소스 확정 + 규칙 원문 확보
 AS-07,브로커 tick volume가 활동성 대용량으로 쓸 만하다,plan §6.2 주의,UNKNOWN,H-03 검증 가능 여부,데이터 공급자 확정 (Phase 4)
-AS-08,계좌 통화는 JPY다 (또는 KRW 환산),설계 OQ4,UNKNOWN,XIRR·환산·lot 가치,원본 문구 판독 (A-01)
+AS-08,계좌 통화는 JPY다 (또는 KRW 환산),이력 탭 요약 스케일이 95万円·$6,000 양쪽과 불일치 (E-018) — 모순 심화,UNKNOWN,XIRR·환산·lot 가치,계좌 명세 확보 (A-01)
 AS-09,파라미터 기본값은 사전 연구 선택이며 OFSV3 설정이 아니다,plan §9 Phase 3,TESTED(우리의 선택 사실),모든 가설,해소 불필요 — 표기 유지
-AS-10,비용(스프레드/슬리피지/스왑)은 0이 아니다,plan E-015 해석,INFERRED,모든 성과 계산,Phase 4 비용 사양 수집
-AS-11,주장 수익률은 검증 불가능하며 통과 기준은 설계 ①~⑤다,설계 EUREKA + performance_claim_audit,TESTED,판정표,해소 불필요 — 고정 원칙
+AS-10,비용(스프레드/슬리피지/스왑)은 0이 아니다,댓글 "no fees"는 수수료만 부인 (E-015). 심볼 XAUUSDm 브로커 미확인(E-020),INFERRED,모든 성과 계산,Phase 4 비용 사양 수집
+AS-11,주장 수익률은 검증 불가능하며 통과 기준은 설계 ①~⑤다,설계 EUREKA + performance_claim_audit + E-018/E-021 신규 모순,TESTED,판정표,해소 불필요 — 고정 원칙
+AS-12,(신규) OFSV3는 MQL5/MT5 기반이다,F-008 코드 프레임 MQL5 API + F-001~F-005 MT5 모바일 UI (사본 기준),OBSERVED(사본) / 원본 미검증,Phase 7 우선순위·Phase 6 강등,원본 확인 시 확정

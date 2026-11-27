@@ -1,29 +1,63 @@
-# Evidence Ledger — Phase 0 skeleton (스크리마만)
+# Evidence Ledger — 판독 결과 (2026-11-27)
 
-**상태: BLOCKED / UNKNOWN.** 캡처 원본 이미지가 이 머신에 없다(2026-11-27 재확인).
-설계 문서 원칙에 따라 이미지 재공유(`Downloads/ofsv3-evidence/`, 최소 4장) 전까지는
-파일 포맷·스크리마만 선작성하고, 모든 항목을 UNKNOWN으로 남긴다.
+기계 가독 원본: `ledger.csv` (E-001~E-024) · 파일 원본 대장: `manifest.csv` (F-001~F-009)
 
-- 잠정 관찰 초안(E-001~E-017)은 `plan.md` §2.2에 존재하나, **원본 이미지 재판독으로
-  검증되지 않았으므로** 이 ledger에 전사하지 않는다. 재공유 시 원본 판독 결과로만 채운다.
-- `ledger.csv` / `manifest.csv` 스크리마와 동일 필드를 사용한다.
+## 산출물 출처 경고 (provenance)
 
-## 필드 정의
+- F-001~F-008은 파일명이 `ChatGPT 이미지 …`인 **ChatGPT 재저장 사본**이다. Instagram
+  원본 캡처 파일이 아니며, 재저장 과정(압축·리사이즈)에서 화질이 변했을 수 있다.
+- 따라서 모든 행의 `verified_against_original=false`다. 원본 확보 전까지 판독값은
+  "사본 기준 OBSERVED"로만 취급한다.
+- 원본 이미지는 저장소 밖에 read-only로 보관 (`Downloads/ofsv3-evidence/`), 해시는
+  `manifest.csv`의 sha256.
 
-| 필드 | 정의 |
-|---|---|
-| file_id | `F-###` — 원본 파일 고유 ID (manifest.csv 연결 키) |
-| evidence_id | `E-###` — 관찰 문구 고유 ID |
-| content | 화면에서 관찰된 내용 원문 그대로 |
-| status | OBSERVED / CLAIMED / INFERRED / UNKNOWN / TESTED |
-| confidence | 높음 / 중간 / 낮음 |
-| source_file_id | 근거 파일 (manifest.csv의 file_id) |
-| screen_location | 화면 내 위치 (예: 상단 오버레이, 거래내역 3행) |
-| read_method | manual / OCR |
-| verified_against_original | true/false — 원본 이미지 해상도로 재확인 여부 |
-| notes | 모호성·환산·판독 불가 항목 |
+## 파일별 관찰 요약
 
-## 완료 기준 (plan §9 Phase 0)
+| 파일 | 장면 | 핵심 관찰 |
+|---|---|---|
+| F-001 | 5일째 | 오버레이 `AutoLot0.01~10 両建て&下落` `【5日目】95万 Max DD29% →¥2,565,834`. MT5 모바일 이력 탭: 2026-1.19~1.27, 損益 35.20, 預け金 18,180.20 |
+| F-002 | 4일째 | `Mas DD9%`(오타) `→¥2,095,529`. 損益 753.85, 預け金 19,120.20 |
+| F-003 | 3일째 | `AutoLot0.01~8 オートトレンド（下落）` `Max DD18% →¥246,011`. 損益 7700.54, 預け金 18,366.80. 손익 207.89 반복 |
+| F-004 | 2일째 | `AutoLot0.01~12 両建て&下落` `Max DD27% →¥1,689,738` |
+| F-005 | 1일째 | `AutoLot0.01~10 両建て&下落` `Max DD16% →¥2,241,835`. 損益 10,143.42, 預け金 20,143.42 |
+| F-006 | 요약 슬라이드 | `元金95万（$6000）` `オートトレンド＋オートロット` `9:00~23:00+指標避け` `→¥8,838,947（$55,762）` |
+| F-007 | Reels UI | huga_rux, 【OFSV3オンライン移動・大口運用編】(再掲), 좋아요 20 / 공유 58 / 저장 459 |
+| F-008 | 코드 프레임 | `ObjectFind(0, labelID[i], -1)`, `ObjectSetString(0, …, OBJPROP_TEXT, text)`, `EXT_COLOR_DARK_RED` 등, `isHedge/isBuy/isSell/isStopLine/isTPLine` |
+| F-009 | 게시물 본문 | `09:00~25:00`, 오토롯+헤지스타일, 金曜日は利益分で翌日, Volume searcher(内蔵), Volatility Filter(内蔵), 重要指標前後の移動制限, 注文量分散, 댓글 "no fees" 답변 |
 
-- 모든 관찰 문구에 파일/화면 출처가 연결됨
-- 판독 불가 숫자를 추정으로 확정하지 않음 → `ambiguous_values.md`로 이동
+## Phase 1 플랫폼 판별 — 결론
+
+**OFSV3 화면 증거는 MT5/MQL5 생태계다 (OBSERVED, 사본 기준).** 근거:
+
+1. F-001~F-005 = MetaTrader 5 **모바일(iOS)** UI (気配値/チャート/履歴/ニュース/검색 탭,
+   이력 탭의 注文/成約/損益/預け金/証拠금 요약 블록).
+2. F-008 코드 프레임의 식별자는 **MQL5 API** (`ObjectFind`, `ObjectSetString`,
+   `OBJPROP_TEXT`, `EXT_COLOR_*`). plan 초안 E-010의 "Pine Script 문법과 일치" 판단은
+   사본 기준 재검증에서 **기각** — Pine 고유 문법(`plot(`, `strategy(`, `input`)은
+   8개 사본 어디에도 관찰되지 않았다.
+3. 심볼은 `XAUUSDm` (접미사 `m` — 브로커 미확인, E-020).
+
+**E-012 (Pine→MT5 연동)는 현 사본 기준 UNSUPPORTED.** Phase 6(Pine 이식)은 승격
+근거를 잃었으므로 TradingView 플랜 확인 전까지 계속 게이트 잠금 (우선순위 강등).
+
+## 포렌식 플래그 (해석 아님 — 사실 기록)
+
+- **E-018 스케일 불일치**: 이력 탭 요약(損益 35.20~10,143.42, 預け金 18,180.20~
+  20,143.42)은 주장 원금 **95万円와도 $6,000과도 맞지 않는다** (JPY 계좌라면 損益이
+  자릿수 부족, USD 계좌라면 預け금이 $6,000 대비 초과). 기간 필터 조건 미상이므로
+  결론 대신 미해결 모순으로 보유.
+- **E-021 세션 창 상충**: 슬라이드 `9:00~23:00` vs 본문 `09:00~25:00` — 두 CLAIMED
+  값이 불일치. 타임존은 여전히 UNKNOWN (A-02).
+- **E-019 일자**: 거래 2026-1.19~1.27 vs 게시물 再掲(2026-11). "5일" 주장의 실기간은
+  1월 캡처의 재사용.
+- **E-005**: AutoLot 상단이 일자별로 10/12/8로 다름 — 고정 상한 주장과 충돌 가능.
+- **E-009**: MT5 모바일은 커스텀 지표·EA를 렌더링하지 않는다. 차트의 Breakout/AutoTrend
+  라벨이 터미널 생성인지 이미지 합성인지 **UNKNOWN** (합성으로 확정하지 않음).
+- **E-023**: 동일 손익값 반복(207.89×18행 등) — 사실만 기록, 해석 없음.
+
+## 회계 감사와의 연결
+
+plan §2.3의 5개 일별 숫자(¥2,241,835/¥1,689,738/¥246,011/¥2,095,529/¥2,565,834)와
+최종 ¥8,838,947($55,762)은 F-001~F-006 오버레이와 **문구 단위까지 일치** (OBSERVED
+as CLAIMED). 즉 plan 전사값은 정확했으나, 숫자 자체는 여전히 CLAIMED이며 E-018과
+상충한다 → `research/performance_claim_audit.md`의 결론(parity 검증 불가능) 유지.

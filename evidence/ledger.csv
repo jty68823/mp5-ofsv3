@@ -1,1 +1,25 @@
 evidence_id,content,status,confidence,source_file_id,screen_location,read_method,verified_against_original,notes
+E-001,차트에 XAUUSD가 표시됨,OBSERVED,높음,F-001~F-005,차트 제목 표시줄,수동 OCR,false,실제 표기는 XAUUSDm (E-020 참조)
+E-002,차트 시간봉에 M15가 표시됨,OBSERVED,높음,F-001~F-005,차트 제목 표시줄 "XAUUSDm,M15",수동 OCR,false,주요 운용 주기라는 해석은 여전히 INFERRED (AS-01)
+E-003,거래 목록에 XAUUSD Buy/Sell 및 lot 값이 표시됨,OBSERVED,높음,F-001/F-002/F-003/F-005,MT5 모바일 이력 탭,수동 OCR,false,행 일부만 판독 가능
+E-004,주문 수량에 0.01~1.0 범위 값이 관찰됨,OBSERVED,중간,F-001/F-002/F-003/F-005,이력 탭 quantity 열,수동 OCR,false,전체 거래 수량은 미확정 (A-06)
+E-005,오버레이에 AutoLot 범위 표시: 0.01~10(1·4·5일째) / 0.01~12(2일째) / 0.01~8(3일째),CLAIMED,중간,F-001/F-002/F-003/F-004/F-005,중앙 오버레이 텍스트,수동 OCR,false,범위가 일자별로 다름 — 새 관찰 (A-07)
+E-006,両建て 표현 표시,OBSERVED(문구)/의미 CLAIMED,높음,F-001/F-002/F-004/F-005,오버레이 "両建て&下落" + 차트 라벨 "両建て",수동 OCR,false,코드 프레임에 isHedge 식별자 (E-022)
+E-007,AutoTrend·指標避け 문구 표시,OBSERVED(문구)/메커니즘 CLAIMED,높음,F-001~F-006/F-008/F-009,차트 라벨 "AutoTrend" + 오버레이 "指標避け" + 본문,수동 OCR,false,실제 필터 규칙은 미상
+E-008,일별 오버레이 Max DD 16/27/18/9/29%,CLAIMED,중간,F-001~F-005,중앙 오버레이,수동 OCR,false,F-002는 화면 표기 "Mas DD9%" (오타). 산식·기준 미상 (A-04)
+E-009,Breakout Long/Breakout Short/BO_S_X/BO_L_X 라벨,OBSERVED,높음,F-001~F-005,차트 위 라벨·화살표,수동 OCR,false,진입·청산 규칙은 알 수 없음. MT5 모바일은 커스텀 지표 미지원 → 라벨 생성 경로 UNKNOWN
+E-010,코드 프레임의 코드 조각,OBSERVED,높음,F-008,Reels 코드 장면,수동 OCR,false,"수정: 관찰 식별자는 MQL5 API(ObjectFind/ObjectSetString/OBJPROP_TEXT/EXT_COLOR_*) + line.newColor·label.newText 등 래퍼 호출. plan 초안의 'Pine 문법 일치' 판단은 사본 기준 미확인 — Pine 고유 문법 미관찰"
+E-011,플랫폼 화면이 MetaTrader 모바일과 유사함,OBSERVED,높음,F-001~F-005,하단 탭(気配値/チャート/履歴/ニュース/検索) iOS 상태바,수동 OCR,false,MT5 모바일(iOS) UI로 확정. MT4/MT5 구분은 코드 프레임(E-010)과 combined로 MQL5
+E-012,TradingView/Pine → MT5 EA 연동 가능성,UNSUPPORTED(현 사본 기준),낮음,—,—,수동 OCR,false,8개 사본에서 Pine 화면·Pine 문법 미관찰. Phase 6(Pine) 근거 약화
+E-013,Volume searcher(内蔵)·Volatility Filter(内蔵) 기재,OBSERVED(문구)/내용 CLAIMED,높음,F-009,게시물 본문,수동 OCR,false,계산식·파라미터 미상
+E-014,오토롯+헤지스타일/金曜日利益分で翌日/注文量分散 기재,OBSERVED(문구)/내용 CLAIMED,높음,F-009,게시물 본문,수동 OCR,false,H-07/H-08/H-10 단서
+E-015,댓글 수수료 없음 답변,OBSERVED(문구)/내용 CLAIMED,중간,F-009,댓글란 ("There are no fees, bro." 잘림),수동 OCR,false,Spread/Swap/Slippage까지 0이라는 뜻은 아님
+E-016,"원금 95万円($6,000) 표시",CLAIMED,중간,F-006/F-007,요약 슬라이드 오버레이,수동 OCR,false,동일 계좌 주장의 근거 — E-018과 스케일 불일치
+E-017,"¥8,838,947($55,762) 표시",CLAIMED,중간,F-006/F-007,요약 슬라이드 오버레이,수동 OCR,false,Balance/Equity/profit 구분 불명 (A-05)
+E-018,이력 탭 요약: 注文10/成約10 · 損益 35.20/753.85/7700.54/10143.42 · 預け金 18180.20/19120.20/18366.80/20143.42,OBSERVED(숫자)/스케일 UNKNOWN,높음,F-001/F-002/F-003/F-005,이력 탭 요약 블록,수동 OCR,false,주장 원금 두 개(95万円·$6,000) 모두와 스케일 불일치. 기간 필터 조건 미상 — forensics 플래그
+E-019,거래 일자 2026-1.19~2026-1.27,OBSERVED,높음,F-001~F-005,이력 탭 일자 열,수동 OCR,false,주장 5일 운용은 2026년 1월. 게시물은 再掲(2026-11 시점)
+E-020,심볼 접미사 XAUUSDm,OBSERVED,높음,F-001~F-005,차트 제목·이력 탭,수동 OCR,false,브로커 미확인 — 계약·스프레드 사양 도출 불가
+E-021,세션 창 표기 상충: 오버레이 9:00~23:00 vs 본문 09:00~25:00,OBSERVED(두 표기)/값 CLAIMED,높음,F-006 vs F-009,요약 슬라이드 vs 게시물 본문,수동 OCR,false,타임존 여전히 UNKNOWN (A-02)
+E-022,코드 프레임에 isHedge/isBuy/isSell/isStopLine/isTPLine/isEntryExtended 식별자,OBSERVED,높음,F-008,코드 장면,수동 OCR,false,헤지·SL·TP 시각화 로직 존재 시사 — 의미는 INFERRED
+E-023,이력 탭에 동일 손익값 반복(207.89×다수, 0.04×다수),OBSERVED,높음,F-003/F-001,이력 탭 profit 열,수동 OCR,false,해석 없음 — 사실 기록만
+E-024,Reels 메타데이터: huga_rux · 좋아요20/공유58/저장459 · 제목 【OFSV3オンライン移動・大口運用編】(再掲),OBSERVED,높음,F-007,Reels UI,수동 OCR,false,반응 대비 저장 비율 높음 — 해석 없음
