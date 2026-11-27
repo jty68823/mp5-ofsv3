@@ -47,6 +47,7 @@ Instagram `@huga_rux`가 소개한 XAUUSD 자동매매 시스템 `OFSV3`를, 공
 | Phase 8e 동적 스탑 | **완료** — 사전등록 → 2종(E0 대조 고정2.0×/E1 ADX 레짐별) 전면 기각(`research/phase8e_walkforward.md`). E0: ①PASS·③PASS·②FAIL(top5 125%). E1: ①PASS·③PASS·②FAIL(top5 790%, 기대값 77% 감소, 비용2배 음전). ADX 레짐 분류가 M15에서 역효과. |
 | Phase 8f 복합 레짐 | **완료** — 사전등록 → 2종(F0 대조/F1 전용 로직) 게이트 판정(`research/phase8f_walkforward.md`). F0: ①PASS·③PASS·②FAIL(top5 125%). **F1: ①PASS·②부분통과(top5 27% ✅ PF 1.18✗)·③PASS(cost2 net 865.90)**. **최초로 top5 집중도 게이트 통과**(125%→27%), 단 PF 1.2 미달. 복합 레짐 접근법 메커니즘 검증. |
 | Phase 8g 미세조정 | **완료** — 사전등록(`research/phase8g_preregistration.md`) → 3종(G0/G1/G2) 게이트 판정(`research/phase8g_walkforward.md`). G0: ①PASS·③PASS·②FAIL. G1(8f 원본): ①PASS·③PASS·②FAIL(PF 1.18). **G2(8g 개선안): ①PASS·②PASS(PF 1.25, top5 37%)·③PASS(cost2 net 1183.67) — 전체 게이트 최초 통과!** 횡보 레짐 필터 강화(RSI 25/75, BB폭 0.5%, ADX≤20) + 추세 레짐 청산 최적화(트레일링 1.8, 부분익절 R=1.8×40%)로 PF 1.18→1.25 달성. Phase 9 paper 후보. |
+| Phase 9 Paper Trading | **준비 완료** — 사전등록(`research/phase9_preregistration.md`, 숫자 열람 전 작성) → MQL5 Engine+Logger+EA(`mql5/`) + Python 리포터(`scripts/paper_trading_reporter.py`) 구현 완료. MT5+XM 데모(GOLD M15, DRY_RUN=true) 4주(≥30거래) 실행 대기 중. 게이트 ④: 백테스트 vs paper 차이 정량 설명(슬리피지/체결지연/스왑/스프레드/누락주문) 후 PF≥1.15/기대값≥1.50/top5≤60% 판정. |
 | MT5 환경 | 설치됨 (terminal64/MetaEditor64/metatester64) + 데모 로그인 완료. E-026: XM 데모에 `XAUUSDm` 없음(금=GOLD) → 'XAUUSDm=XM 접미사' 후보 기각 — OFSV3 캡처는 다른 브로커/계좌 가능성 |
 | Python | 3.14.6 |
 
