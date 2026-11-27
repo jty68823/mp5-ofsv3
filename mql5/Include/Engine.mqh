@@ -238,8 +238,10 @@ public:
          m_day_blocked = false;
          m_day_start_equity = AccountInfoDouble(ACCOUNT_EQUITY);
 
-         // 수요일 스왑 3배 (서버 시간 기준) - TimeDayOfWeek는 MQL5에 없음, DayOfWeek 사용
-         if(DayOfWeek(cur_time) == m_cfg.SwapTripleWeekday)
+         // 수요일 스왑 3배 (서버 시간 기준) - MqlDateTime.day_of_week 사용 (0=일, 2=수)
+         MqlDateTime dt_struct;
+         TimeToStruct(cur_time, dt_struct);
+         if(dt_struct.day_of_week == m_cfg.SwapTripleWeekday)
          {
             ApplySwapTriple();
          }
