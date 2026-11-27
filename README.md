@@ -44,6 +44,7 @@ Instagram `@huga_rux`가 소개한 XAUUSD 자동매매 시스템 `OFSV3`를, 공
 | Phase 8b 청산 구조 | **완료** — 사전등록(cea5ff0) → 3종(B1 트레일링/B2 부분익절/B3 결합) 전면 기각(`research/phase8b_walkforward.md`). B1: ①PASS·③PASS·②FAIL(top5 170%). B2/B3: ①FAIL·②FAIL. 고정스탑+청산구조만으로는 게이트 미달. |
 | Phase 8c 레짐/세션 | **완료** — 사전등록(작성 후) → 3종(C1 세션/C2 변동성레짐/C3 결합) 전면 기각(`research/phase8c_walkforward.md`). C1: ①PASS·③PASS·②FAIL(top5 302%). C2: ①PASS·③PASS·②FAIL(top5 71%). C3: ①FAIL·②FAIL. 필터만으로는 2026-05 단일레짐 집중 해소 불가. |
 | Phase 8d 풀백 진입 | **완료** — 사전등록 → 3종(D1 풀백/D2 풀백+세션/D3 풀백+레짐) 전면 기각(`research/phase8d_walkforward.md`). D1: ①PASS·③PASS·②FAIL(top5 286%). D2: ①FAIL·②FAIL. D3: ①PASS·③PASS·②FAIL(top5 187%). 풀백으로도 2026-05 단일레짐 집중 해소 불가. |
+| Phase 8e 동적 스탑 | **완료** — 사전등록 → 2종(E0 대조 고정2.0×/E1 ADX 레짐별) 전면 기각(`research/phase8e_walkforward.md`). E0: ①PASS·③PASS·②FAIL(top5 125%). E1: ①PASS·③PASS·②FAIL(top5 790%, 기대값 77% 감소, 비용2배 음전). ADX 레짐 분류가 M15에서 역효과. |
 | MT5 환경 | 설치됨 (terminal64/MetaEditor64/metatester64) + 데모 로그인 완료. E-026: XM 데모에 `XAUUSDm` 없음(금=GOLD) → 'XAUUSDm=XM 접미사' 후보 기각 — OFSV3 캡처는 다른 브로커/계좌 가능성 |
 | Python | 3.14.6 |
 

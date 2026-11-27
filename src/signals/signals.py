@@ -25,7 +25,7 @@ class SignalConfig:
     volume_ma_period: int = 20            # H-03
     volume_threshold_ratio: float = 1.0   # H-03
     atr_period: int = 14                  # H-04 + 스탑 거리
-    atr_stop_multiple: float = 2.0        # 사전값: stop = close ∓ mult×ATR
+    atr_stop_multiple: float = 2.0        # 사전값: stop = close ∓ mult×ATR (고정 모드용)
     volatility_block_quantile: float = 0.95   # H-04
     vol_block_train_bars: int = 4 * 96    # 훈련 창 ≈ 첫 4거래일(96 M15봉/일) — AS-09 사전값
     use_trend: bool = True
@@ -48,6 +48,12 @@ class SignalConfig:
     pullback_atr_mult: float = 0.5             # 풀백 허용 폭 (진입가 - brk_hi ≤ mult×ATR)
     pullback_max_bars: int = 8                 # 돌파 후 최대 대기 봉 수
     pullback_retest_confirm: bool = True       # 리테스트 확인: close > brk_hi 재상향
+    # --- 동적 스탑 (Phase 8e, AS-09 확장) ---
+    use_dynamic_stop: bool = False             # ADX 기반 레짐별 ATR 배수 사용
+    adx_period: int = 14                       # ADX 계산 기간 (Wilder)
+    adx_threshold: float = 25.0                # ADX ≥ threshold → 추세, 미만 → 횡보
+    atr_stop_multiple_trend: float = 3.0       # 추세 레짐 스탑 배수
+    atr_stop_multiple_range: float = 1.5       # 횡보 레짐 스탑 배수
 
 
 def _tr(c: Candle, prev_close: float) -> float:
@@ -65,6 +71,73 @@ def atr_at(bars: list[Candle], i: int, period: int) -> float | None:
 def _quantile(sorted_vals: list[float], q: float) -> float:
     idx = min(len(sorted_vals) - 1, int(q * (len(sorted_vals) - 1)))
     return sorted_vals[idx]
+
+
+def adx_at(bars: list[Candle], i: int, period: int) -> float | None:
+    """Wilder smoothing ADX(period) — bars[i] 포함 직전 period 봉.
+
+    ADX = 100 * smoothed(|DI+ - DI-| / (DI+ + DI-))
+    DI+ = 100 * smoothed(+DM) / smoothed(TR)
+    DI- = 100 * smoothed(-DM) / smoothed(TR)
+    +DM = max(high - prev_high, 0) if > max(prev_low - low, 0) else 0
+    -DM = max(prev_low - low, 0) if > max(high - prev_high, 0) else 0
+    """
+    if i < period * 2:  # 초기 스무딩용 추가 데이터 필요
+        return None
+
+    # 첫 period 봉으로 초기 TR, +DM, -DM 계산
+    tr_sum = 0.0
+    pdm_sum = 0.0
+    mdm_sum = 0.0
+    for j in range(i - period * 2 + 1, i - period + 2):
+        c = bars[j]
+        pc = bars[j - 1]
+        tr = max(c.high - c.low, abs(c.high - pc.close), abs(c.low - pc.close))
+        pdm = max(c.high - pc.high, 0.0)
+        mdm = max(pc.low - c.low, 0.0)
+        if pdm > mdm:
+            mdm = 0.0
+        else:
+            pdm = 0.0
+        tr_sum += tr
+        pdm_sum += pdm
+        mdm_sum += mdm
+
+    # Wilder smoothing: smoothed = prev * (period-1)/period + current/period
+    alpha = 1.0 / period
+    tr_smooth = tr_sum / period
+    pdm_smooth = pdm_sum / period
+    mdm_smooth = mdm_sum / period
+
+    dx_sum = 0.0
+    dx_count = 0
+    for j in range(i - period + 1, i + 1):
+        c = bars[j]
+        pc = bars[j - 1]
+        tr = max(c.high - c.low, abs(c.high - pc.close), abs(c.low - pc.close))
+        pdm = max(c.high - pc.high, 0.0)
+        mdm = max(pc.low - c.low, 0.0)
+        if pdm > mdm:
+            mdm = 0.0
+        else:
+            pdm = 0.0
+
+        tr_smooth = tr_smooth * (1 - alpha) + tr * alpha
+        pdm_smooth = pdm_smooth * (1 - alpha) + pdm * alpha
+        mdm_smooth = mdm_smooth * (1 - alpha) + mdm * alpha
+
+        if tr_smooth > 0:
+            di_plus = 100.0 * pdm_smooth / tr_smooth
+            di_minus = 100.0 * mdm_smooth / tr_smooth
+            di_sum = di_plus + di_minus
+            if di_sum > 0:
+                dx = 100.0 * abs(di_plus - di_minus) / di_sum
+                dx_sum += dx
+                dx_count += 1
+
+    if dx_count == 0:
+        return None
+    return dx_sum / dx_count
 
 
 def make_strategy(cfg: SignalConfig):
@@ -142,7 +215,22 @@ def make_strategy(cfg: SignalConfig):
             if "thr" in cache and a > cache["thr"]:
                 return []
 
-        stop = cur.close - sig * cfg.atr_stop_multiple * a
+        # --- Phase 8e: 동적 스탑 (ADX 기반 레짐별 ATR 배수) ---
+        if cfg.use_dynamic_stop:
+            adx = adx_at(bars, i, cfg.adx_period)
+            if adx is not None:
+                # ADX ≥ threshold → 추세 레짐 (와이드 스탑), 미만 → 횡보 레짐 (타이트 스탑)
+                if adx >= cfg.adx_threshold:
+                    stop_mult = cfg.atr_stop_multiple_trend
+                else:
+                    stop_mult = cfg.atr_stop_multiple_range
+            else:
+                # ADX 계산 불가 시 고정값 폴백
+                stop_mult = cfg.atr_stop_multiple
+        else:
+            stop_mult = cfg.atr_stop_multiple
+
+        stop = cur.close - sig * stop_mult * a
         return [Intent(sig, stop=stop, tag=f"bo{n}",
                         trailing_atr_multiple=cfg.trailing_atr_multiple,
                         tp_r_multiples=cfg.tp_r_multiples,
@@ -212,8 +300,21 @@ def _pullback_strategy(bars: list[Candle], i: int, n: int,
                         cache.pop("pb_state", None)
                         return []
 
+                # --- Phase 8e: 동적 스탑 (풀백 진입에도 적용) ---
+                if cfg.use_dynamic_stop:
+                    adx = adx_at(bars, i, cfg.adx_period)
+                    if adx is not None:
+                        if adx >= cfg.adx_threshold:
+                            stop_mult = cfg.atr_stop_multiple_trend
+                        else:
+                            stop_mult = cfg.atr_stop_multiple_range
+                    else:
+                        stop_mult = cfg.atr_stop_multiple
+                else:
+                    stop_mult = cfg.atr_stop_multiple
+
                 # 진입 확정
-                stop = cur.close - dir * cfg.atr_stop_multiple * a
+                stop = cur.close - dir * stop_mult * a
                 cache.pop("pb_state", None)
                 return [Intent(dir, stop=stop, tag=f"pb{n}",
                                 trailing_atr_multiple=cfg.trailing_atr_multiple,
