@@ -30,6 +30,10 @@ class Intent:
     stop: float | None = None      # None → 사이징 불가(거부) — reject_if_stop_missing
     lots: float | None = None      # None → 리스크 사이징. 지정값은 사이징 상한 이내만(martingale 방지)
     tag: str = ""
+    # --- 청산 구조 (Phase 8b) ---
+    trailing_atr_multiple: float | None = None   # 예: 1.5 → 가격 유리 시 ATR×1.5로 트레일링 (종가 기준)
+    tp_r_multiples: tuple[tuple[float, float], ...] = ()  # 예: ((1.0, 0.3), (2.0, 0.3)) → R배수, 청산비율
+    max_hold_bars: int | None = None             # 시간 기반 청산 (봉 수)
 
 
 @dataclass
@@ -43,6 +47,13 @@ class Position:
     swap_acc: float = 0.0
     commission: float = 0.0
     tag: str = ""
+    # --- 청산 구조 상태 (Phase 8b) ---
+    trailing_atr_multiple: float | None = None
+    tp_r_multiples: tuple[tuple[float, float], ...] = ()
+    tp_levels_done: tuple[bool, ...] = ()   # 각 TP 레벨 달성 여부
+    max_hold_bars: int | None = None
+    bars_held: int = 0
+    entry_atr: float | None = None          # 초기 ATR 저장 (R 계산용)
 
 
 @dataclass
@@ -112,13 +123,25 @@ class Backtester:
     # -------------------------------------------------------------- helpers
 
     def _close_position(self, p: Position, exit_fill: float, t: datetime,
-                        reason: str, trades: list[Trade]) -> None:
-        pnl = self.cost.realized(p.direction, p.lots, p.entry_fill, exit_fill)
+                        reason: str, trades: list[Trade], lots: float | None = None) -> float:
+        """포지션 청산 (전체 또는 부분). 청산된 랏 수 반환."""
+        close_lots = lots if lots is not None else p.lots
+        pnl = self.cost.realized(p.direction, close_lots, p.entry_fill, exit_fill)
         trades.append(Trade(
-            direction=p.direction, lots=p.lots, entry_time=p.entry_time,
+            direction=p.direction, lots=close_lots, entry_time=p.entry_time,
             entry_fill=p.entry_fill, exit_time=t, exit_fill=exit_fill,
             entry_tag=p.tag, exit_reason=reason,
-            price_pnl=pnl, swap_total=p.swap_acc, commission=p.commission))
+            price_pnl=pnl, swap_total=p.swap_acc * (close_lots / p.lots if p.lots else 0),
+            commission=p.commission * (close_lots / p.lots if p.lots else 0)))
+        if lots is not None:
+            # 부분 청산: 포지션 랏 감소, 스왑/수수료 비례 차감
+            p.lots -= close_lots
+            p.swap_acc *= (p.lots / (p.lots + close_lots)) if (p.lots + close_lots) else 0
+            p.commission *= (p.lots / (p.lots + close_lots)) if (p.lots + close_lots) else 0
+            return close_lots
+        else:
+            # 전체 청산
+            return p.lots
 
     # -------------------------------------------------------------- main
 
@@ -178,7 +201,13 @@ class Backtester:
                 positions.append(Position(
                     direction=intent.direction, lots=lots, entry_fill=entry_fill,
                     entry_time=bar.open_time, stop=intent.stop,
-                    entry_spread_points=bar.avg_spread, commission=commission, tag=intent.tag))
+                    entry_spread_points=bar.avg_spread, commission=commission, tag=intent.tag,
+                    trailing_atr_multiple=intent.trailing_atr_multiple,
+                    tp_r_multiples=intent.tp_r_multiples,
+                    tp_levels_done=tuple(False for _ in intent.tp_r_multiples),
+                    max_hold_bars=intent.max_hold_bars,
+                    entry_atr=abs(entry_fill - intent.stop) / self.cost.point / self.cost.contract_size
+                                 if intent.stop is not None and self.cost.point > 0 else None))
             queued = []
 
             # (2) 봉 내 스탑 (bid 기준 OHLC; 갭이면 open으로 체결)
@@ -197,6 +226,64 @@ class Backtester:
                     self._close_position(p, fill, bar.open_time, "stop", trades)
                     balance += self.cost.realized(p.direction, p.lots, p.entry_fill, fill) + p.swap_acc
                     positions.remove(p)
+
+            # (2b) 청산 구조: 부분 익절(TP) + 트레일링 스탑 + 최대 보유 기간
+            #     TP는 봉 내 high/low 도달로 체결 (보수: 스탑 우선이므로 스탑 안 맞은 경우만)
+            #     트레일링은 종가 기준(다음 봉부터 반영) — look-ahead 방지
+            for p in list(positions):
+                if p.lots <= 0:
+                    continue
+
+                # --- 최대 보유 기간 체크 ---
+                if p.max_hold_bars is not None:
+                    p.bars_held += 1
+                    if p.bars_held >= p.max_hold_bars:
+                        fill = cost.fill_price("exit", p.direction, bar.close, bar.avg_spread)
+                        closed = self._close_position(p, fill, bar.open_time, "max_hold", trades)
+                        balance += self.cost.realized(p.direction, closed, p.entry_fill, fill) + p.swap_acc
+                        if p.lots <= 0:
+                            positions.remove(p)
+                        continue
+
+                # --- 부분 익절 (TP) ---
+                if p.tp_r_multiples and p.entry_atr is not None and p.entry_atr > 0:
+                    # R = (현재가 - 진입가) / (진입가 - 초기스탑) * direction
+                    # bid OHLC 기준: long은 high, short는 low 사용
+                    ref_price = bar.high if p.direction > 0 else bar.low
+                    r = (ref_price - p.entry_fill) * p.direction / (p.entry_atr * self.cost.point * self.cost.contract_size)
+                    for idx, (r_mult, frac) in enumerate(p.tp_r_multiples):
+                        if idx >= len(p.tp_levels_done):
+                            break
+                        if not p.tp_levels_done[idx] and r >= r_mult:
+                            # TP 달성: 해당 비율 청산
+                            tp_lots = p.lots * frac
+                            if p.direction > 0:
+                                tp_fill = p.entry_fill + r_mult * p.entry_atr * self.cost.point * self.cost.contract_size
+                            else:
+                                tp_fill = p.entry_fill - r_mult * p.entry_atr * self.cost.point * self.cost.contract_size
+                            # 체결가는 bid/ask 반영 (이미 ref_price로 high/low 확인했으므로 유리한 가격)
+                            tp_fill = cost.fill_price("exit", p.direction, tp_fill, bar.avg_spread)
+                            closed = self._close_position(p, tp_fill, bar.open_time, f"tp_r{r_mult}", trades, tp_lots)
+                            balance += self.cost.realized(p.direction, closed, p.entry_fill, tp_fill) + p.swap_acc * (closed / (p.lots + closed))
+                            # tp_levels_done 업데이트 (튜플이라 새로 생성)
+                            done = list(p.tp_levels_done)
+                            done[idx] = True
+                            p.tp_levels_done = tuple(done)
+                            if p.lots <= 0:
+                                positions.remove(p)
+                                break
+
+                # --- 트레일링 스탑 업데이트 (종가 기준, 다음 봉부터 반영) ---
+                if p.trailing_atr_multiple is not None and p.entry_atr is not None and p.entry_atr > 0:
+                    trail_dist = p.trailing_atr_multiple * p.entry_atr * self.cost.point * self.cost.contract_size
+                    if p.direction > 0:
+                        new_stop = bar.close - trail_dist
+                        if p.stop is None or new_stop > p.stop:
+                            p.stop = new_stop
+                    else:
+                        new_stop = bar.close + trail_dist
+                        if p.stop is None or new_stop < p.stop:
+                            p.stop = new_stop
 
             # (3) close 마킹 (liquidation 기준 unrealized)
             unreal = self._unreal(positions, bar.close, bar.avg_spread)

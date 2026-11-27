@@ -32,6 +32,17 @@ class SignalConfig:
     use_volume: bool = True
     use_vol_block: bool = True
     allow_short: bool = True
+    # --- 청산 구조 (Phase 8b, AS-09 확장) ---
+    trailing_atr_multiple: float | None = None     # 트레일링 거리 (ATR 배수, 예: 1.5)
+    tp_r_multiples: tuple[tuple[float, float], ...] = ()  # ((R배수, 청산비율), ...)
+    max_hold_bars: int | None = None               # 최대 보유 봉 수
+    # --- 레짐/세션 필터 (Phase 8c, AS-09 확장) ---
+    use_session_filter: bool = False           # H-09 세션 창
+    session_start_hour: int = 9                # 서버시간 naive (F-006 slide: 09:00~23:00)
+    session_end_hour: int = 23                 # 서버시간 naive
+    use_vol_regime_filter: bool = False        # 변동성 레짐 필터
+    vol_regime_quantile: float = 0.50          # 하위 분위 미만 차단 (0.5 = 상위 50%만 허용)
+    vol_regime_train_bars: int = 384           # 세그먼트 직전 384봉만 사용 (Phase 8/8b와 동일)
 
 
 def _tr(c: Candle, prev_close: float) -> float:
@@ -53,6 +64,7 @@ def _quantile(sorted_vals: list[float], q: float) -> float:
 
 def make_strategy(cfg: SignalConfig):
     cache: dict[str, float] = {}   # H-04 문턱 1회 계산 캐시
+    vol_regime_cache: dict[str, float] = {}  # 변동성 레짐 문턥 (세그먼트별 1회)
 
     def strat(bars: list[Candle], snap: Snapshot) -> list[Intent]:
         i = len(bars) - 1
@@ -93,7 +105,32 @@ def make_strategy(cfg: SignalConfig):
             if "thr" in cache and a > cache["thr"]:
                 return []
 
+        # --- Phase 8c: 세션 필터 (서버시간 naive) ---
+        if cfg.use_session_filter:
+            hour = cur.open_time.hour
+            if not (cfg.session_start_hour <= hour < cfg.session_end_hour):
+                return []
+
+        # --- Phase 8c: 변동성 레짐 필터 ---
+        if cfg.use_vol_regime_filter:
+            if "vol_thr" not in vol_regime_cache and i >= cfg.vol_regime_train_bars:
+                # 세그먼트 직전 384봉 ATR/close 분포로 1회 계산
+                series = []
+                for j in range(cfg.atr_period, cfg.vol_regime_train_bars):
+                    atr = atr_at(bars, j, cfg.atr_period)
+                    if atr is not None and atr > 0:
+                        series.append(atr / bars[j].close)
+                if series:
+                    vol_regime_cache["vol_thr"] = _quantile(sorted(series), cfg.vol_regime_quantile)
+            if "vol_thr" in vol_regime_cache:
+                cur_vol = a / cur.close
+                if cur_vol < vol_regime_cache["vol_thr"]:
+                    return []
+
         stop = cur.close - sig * cfg.atr_stop_multiple * a
-        return [Intent(sig, stop=stop, tag=f"bo{n}")]
+        return [Intent(sig, stop=stop, tag=f"bo{n}",
+                        trailing_atr_multiple=cfg.trailing_atr_multiple,
+                        tp_r_multiples=cfg.tp_r_multiples,
+                        max_hold_bars=cfg.max_hold_bars)]
 
     return strat
