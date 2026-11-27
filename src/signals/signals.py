@@ -43,6 +43,11 @@ class SignalConfig:
     use_vol_regime_filter: bool = False        # 변동성 레짐 필터
     vol_regime_quantile: float = 0.50          # 하위 분위 미만 차단 (0.5 = 상위 50%만 허용)
     vol_regime_train_bars: int = 384           # 세그먼트 직전 384봉만 사용 (Phase 8/8b와 동일)
+    # --- 진입 모드 (Phase 8d, AS-09 확장) ---
+    entry_mode: str = "breakout"               # "breakout" | "pullback"
+    pullback_atr_mult: float = 0.5             # 풀백 허용 폭 (진입가 - brk_hi ≤ mult×ATR)
+    pullback_max_bars: int = 8                 # 돌파 후 최대 대기 봉 수
+    pullback_retest_confirm: bool = True       # 리테스트 확인: close > brk_hi 재상향
 
 
 def _tr(c: Candle, prev_close: float) -> float:
@@ -63,8 +68,11 @@ def _quantile(sorted_vals: list[float], q: float) -> float:
 
 
 def make_strategy(cfg: SignalConfig):
-    cache: dict[str, float] = {}   # H-04 문턱 1회 계산 캐시
+    cache: dict[str, float] = {}   # H-04 문턥 1회 계산 캐시
     vol_regime_cache: dict[str, float] = {}  # 변동성 레짐 문턥 (세그먼트별 1회)
+    # --- Phase 8d: 풀백 진입 상태 (캐시로 유지) ---
+    # "pb_state": {"dir": +1/-1, "brk_level": float, "brk_bar_idx": int, "waiting": bool}
+    # "pb_state" 없으면 대기 중 아님
 
     def strat(bars: list[Candle], snap: Snapshot) -> list[Intent]:
         i = len(bars) - 1
@@ -77,6 +85,40 @@ def make_strategy(cfg: SignalConfig):
         cur = bars[i]
         brk_hi = max(b.high for b in bars[i - n:i])       # 직전 N봉 (현재 봉 제외)
         brk_lo = min(b.low for b in bars[i - n:i])
+
+        a = atr_at(bars, i, cfg.atr_period)
+        if a is None or a <= 0:
+            return []
+
+        # --- Phase 8c: 변동성 레짐 필터 (진입 모드 공통) ---
+        if cfg.use_vol_regime_filter:
+            if "vol_thr" not in vol_regime_cache and i >= cfg.vol_regime_train_bars:
+                series = []
+                for j in range(cfg.atr_period, cfg.vol_regime_train_bars):
+                    atr = atr_at(bars, j, cfg.atr_period)
+                    if atr is not None and atr > 0:
+                        series.append(atr / bars[j].close)
+                if series:
+                    vol_regime_cache["vol_thr"] = _quantile(sorted(series), cfg.vol_regime_quantile)
+            if "vol_thr" in vol_regime_cache:
+                cur_vol = a / cur.close
+                if cur_vol < vol_regime_cache["vol_thr"]:
+                    # 레짐 필터 차단 시 풀백 대기 상태도 리셋
+                    cache.pop("pb_state", None)
+                    return []
+
+        # --- Phase 8c: 세션 필터 ---
+        if cfg.use_session_filter:
+            hour = cur.open_time.hour
+            if not (cfg.session_start_hour <= hour < cfg.session_end_hour):
+                cache.pop("pb_state", None)
+                return []
+
+        # --- Phase 8d: 풀백 진입 로직 ---
+        if cfg.entry_mode == "pullback":
+            return _pullback_strategy(bars, i, n, brk_hi, brk_lo, cur, a, cfg, cache)
+
+        # --- 기존 브레이크아웃 진입 (Phase 8/8b/8c 호환) ---
         sig = 1 if cur.close > brk_hi else (-1 if cur.close < brk_lo else 0)
         if sig == 0 or (sig < 0 and not cfg.allow_short):
             return []
@@ -91,41 +133,14 @@ def make_strategy(cfg: SignalConfig):
             if vma > 0 and cur.tick_volume < cfg.volume_threshold_ratio * vma:
                 return []
 
-        a = atr_at(bars, i, cfg.atr_period)
-        if a is None or a <= 0:
-            return []
-
         if cfg.use_vol_block:
             if "thr" not in cache and i >= cfg.vol_block_train_bars:
-                # 훈련 창 ATR 분포만 — 이 시점 이후 고정, 미래 재계산 없음
                 series = [atr_at(bars, j, cfg.atr_period) for j in range(cfg.atr_period, cfg.vol_block_train_bars)]
                 series = [v for v in series if v is not None]
                 if series:
                     cache["thr"] = _quantile(sorted(series), cfg.volatility_block_quantile)
             if "thr" in cache and a > cache["thr"]:
                 return []
-
-        # --- Phase 8c: 세션 필터 (서버시간 naive) ---
-        if cfg.use_session_filter:
-            hour = cur.open_time.hour
-            if not (cfg.session_start_hour <= hour < cfg.session_end_hour):
-                return []
-
-        # --- Phase 8c: 변동성 레짐 필터 ---
-        if cfg.use_vol_regime_filter:
-            if "vol_thr" not in vol_regime_cache and i >= cfg.vol_regime_train_bars:
-                # 세그먼트 직전 384봉 ATR/close 분포로 1회 계산
-                series = []
-                for j in range(cfg.atr_period, cfg.vol_regime_train_bars):
-                    atr = atr_at(bars, j, cfg.atr_period)
-                    if atr is not None and atr > 0:
-                        series.append(atr / bars[j].close)
-                if series:
-                    vol_regime_cache["vol_thr"] = _quantile(sorted(series), cfg.vol_regime_quantile)
-            if "vol_thr" in vol_regime_cache:
-                cur_vol = a / cur.close
-                if cur_vol < vol_regime_cache["vol_thr"]:
-                    return []
 
         stop = cur.close - sig * cfg.atr_stop_multiple * a
         return [Intent(sig, stop=stop, tag=f"bo{n}",
@@ -134,3 +149,84 @@ def make_strategy(cfg: SignalConfig):
                         max_hold_bars=cfg.max_hold_bars)]
 
     return strat
+
+
+def _pullback_strategy(bars: list[Candle], i: int, n: int,
+                        brk_hi: float, brk_lo: float, cur, a: float,
+                        cfg: SignalConfig, cache: dict) -> list[Intent]:
+    """풀백/리테스트 진입 로직.
+
+    상태 머신:
+    1. 대기 중 아님 → 돌파 발생 시 대기 상태로 진입 (brk_level, brk_bar_idx 저장)
+    2. 대기 중 → 풀백 조건 확인 (low ≤ brk_hi + pullback_atr_mult×ATR)
+       - 풀백 발생 → 리테스트 확인 (close > brk_hi) 시 진입
+       - 최대 대기 봉 수 초과 → 대기 해제
+    3. 진입 후 → 대기 상태 리셋
+    """
+    # 기존 필터 적용 (트렌드/볼륨/변동성차단)
+    if cfg.use_trend:
+        sma = sum(b.close for b in bars[i - cfg.trend_sma_period + 1:i + 1]) / cfg.trend_sma_period
+    if cfg.use_volume:
+        vma = sum(b.tick_volume for b in bars[i - cfg.volume_ma_period:i]) / cfg.volume_ma_period
+
+    # 현재 봉의 돌파 신호 확인
+    sig_long = cur.close > brk_hi
+    sig_short = cur.close < brk_lo if cfg.allow_short else False
+
+    # --- 상태: 풀백 대기 중인지 확인 ---
+    pb = cache.get("pb_state")
+    waiting = pb is not None and pb.get("waiting", False)
+
+    if waiting:
+        # 대기 중: 풀백 + 리테스트 조건 체크
+        dir = pb["dir"]
+        brk_level = pb["brk_level"]
+        brk_idx = pb["brk_bar_idx"]
+        bars_waited = i - brk_idx
+
+        # 최대 대기 봉 수 초과 → 대기 해제
+        if bars_waited > cfg.pullback_max_bars:
+            cache.pop("pb_state", None)
+            waiting = False
+        else:
+            # 풀백 확인: 가격이 돌파 레벨 근처로 되돌아왔는지
+            pullback_dist = cfg.pullback_atr_mult * a
+            if dir > 0:
+                # 롱: low가 brk_hi - pullback_dist 이하로 내려왔는지
+                pulled_back = cur.low <= brk_level + pullback_dist
+                # 리테스트 확인: close가 brk_hi 위로 다시 올라왔는지
+                retested = (not cfg.pullback_retest_confirm) or (cur.close > brk_level)
+            else:
+                # 숏: high가 brk_lo + pullback_dist 이상으로 올라갔는지
+                pulled_back = cur.high >= brk_level - pullback_dist
+                retested = (not cfg.pullback_retest_confirm) or (cur.close < brk_level)
+
+            if pulled_back and retested:
+                # 필터 체크
+                if cfg.use_trend:
+                    if (dir > 0 and cur.close < sma) or (dir < 0 and cur.close > sma):
+                        cache.pop("pb_state", None)
+                        return []
+                if cfg.use_volume:
+                    if vma > 0 and cur.tick_volume < cfg.volume_threshold_ratio * vma:
+                        cache.pop("pb_state", None)
+                        return []
+
+                # 진입 확정
+                stop = cur.close - dir * cfg.atr_stop_multiple * a
+                cache.pop("pb_state", None)
+                return [Intent(dir, stop=stop, tag=f"pb{n}",
+                                trailing_atr_multiple=cfg.trailing_atr_multiple,
+                                tp_r_multiples=cfg.tp_r_multiples,
+                                max_hold_bars=cfg.max_hold_bars)]
+
+    # --- 대기 중 아님: 새 돌파 발생 시 대기 시작 ---
+    if not waiting:
+        if sig_long:
+            # 롱 돌파 발생 → 대기 상태 등록
+            cache["pb_state"] = {"dir": 1, "brk_level": brk_hi, "brk_bar_idx": i, "waiting": True}
+        elif sig_short:
+            # 숏 돌파 발생 → 대기 상태 등록
+            cache["pb_state"] = {"dir": -1, "brk_level": brk_lo, "brk_bar_idx": i, "waiting": True}
+
+    return []
