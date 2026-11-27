@@ -40,6 +40,7 @@ Instagram `@huga_rux`가 소개한 XAUUSD 자동매매 시스템 `OFSV3`를, 공
 | Phase 5 백테스트 엔진 + ablation | **완료** — `src/backtest/engine.py` + `execution`/`risk`/`analytics/metrics`/`signals` (68 테스트). 확정봉 신호→다음봉 open 체결(look-ahead 테스트로 강제), 스탑 우선·갭 open 체결, 스왑(수요일×3)/수수료/마진(leverage 1000) known-scenario 검증, 비용0 vs 비용포함 나란히 검증. 가정·한계: `research/backtest_assumptions.md`. 실데이터 ablation 수행(`research/backtest_ablation.md`): 사전값 baseline PF 0.64(손실), trend 필터 제거가 유일한 흑자 변형(PF 1.66, 비용2배에도 +671) — in-sample 메커니즘 관찰일 뿐 게이트 판정 아님(OOS/walk-forward = Phase 8) |
 | Phase 6 Pine | **근거 소멸 — 우선순위 강등** — 사본에 Pine 증거 없음. TradingView 플랜 확인 전까지 게이트 잠금 유지 |
 | Phase 7 MQL5 | **게이트 해제** — MT5 터미널 + XM 데모계정(JPY Standard, 서버 XMTrading-MT5 3) 확인 (2026-11-27). 자격증명은 저장소에 보관하지 않음 |
+| Phase 8 OOS/게이트 | **1차 판정 완료** — 사전등록(cf89dc2, 숫자 열람 전) → walk-forward 10세그먼트(`research/phase8_walkforward.md`): B(H-02rev) ①PASS(기대 3.01)·③PASS(비용2배 생존)·**②FAIL(top5 104% 집중) → 기각**(register 기록). 대조군 A도 ②FAIL(126%) — H-01±H-02는 집중도 게이트 미달. ⑤ 구조 테스트: `tests/unit/test_safety_gates.py` 통과. ④=Phase 9 유보 |
 | MT5 환경 | 설치됨 (terminal64/MetaEditor64/metatester64) + 데모 로그인 완료. E-026: XM 데모에 `XAUUSDm` 없음(금=GOLD) → 'XAUUSDm=XM 접미사' 후보 기각 — OFSV3 캡처는 다른 브로커/계좌 가능성 |
 | Python | 3.14.6 |
 
