@@ -24,3 +24,5 @@ E-022,코드 프레임에 isHedge/isBuy/isSell/isStopLine/isTPLine/isEntryExtend
 E-023,이력 탭에 동일 손익값 반복(207.89×다수, 0.04×다수),OBSERVED,높음,F-003/F-001,이력 탭 profit 열,수동 OCR,false,해석 없음 — 사실 기록만
 E-024,Reels 메타데이터: huga_rux · 좋아요20/공유58/저장459 · 제목 【OFSV3オンライン移動・大口運用編】(再掲),OBSERVED,높음,F-007,Reels UI,수동 OCR,false,반응 대비 저장 비율 높음 — 해석 없음
 E-025,"사용자 MT5 Market Watch에 금 심볼 GOLD(3668.99/3669.54 · +2.90%) 및 접미사 없는 메이저(EURUSD 등) 표시",OBSERVED,높음,F-010,Market Watch 스냅샷,UTF-16 CSV 파싱,true,"금 심볼 이름 GOLD — OFSV3 캡처의 XAUUSDm(E-020)과 상충. 사용자 터미널 심볼 체계 확인 필요(Ctrl+U)"
+E-026,"사용자 MT5(XM 데모) 심볼 목록에 XAUUSDm 없음 — 금 심볼은 GOLD만 존재",OBSERVED,높음,F-010+사용자 보고,Ctrl+U 심볼 창,사용자 확인(2026-11-27),true,"A-10 판정: 'XAUUSDm=XM 접미사 체계' 후보(E-020) 이 터미널에서는 기각 — OFSV3 캡처는 다른 브로커/계좌일 가능성"
+E-027,"서버시간 추정: export의 server_time_now 2026.11.27 14:49:24 vs 터미널 저널(로컬) 21:49:13 → 서버 ≈ 로컬−7h",INFERRED,중간,F-010 산출 CSV,#meta server_time_now,로그 비교,true,"가정: 사용자 시스템 타임존 KST(미확인). 서버 UTC+2(EET) 후보 — A-02 거래창 타임존 판정에 사용 예정, 확정 아님"

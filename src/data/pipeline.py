@@ -239,7 +239,10 @@ def load_broker_csv(path) -> tuple[dict, list[Candle]]:
     meta: dict[str, str] = {}
     candles: list[Candle] = []
     header_seen = False
-    with open(path, encoding="utf-8") as f:
+    with open(path, "rb") as fb:
+        head = fb.read(2)
+    enc = "utf-16" if head in (b"\xff\xfe", b"\xfe\xff") else "utf-8"  # MT5 FILE_CSV는 UTF-16LE로 쓴다
+    with open(path, encoding=enc) as f:
         for line in f:
             line = line.strip()
             if not line:

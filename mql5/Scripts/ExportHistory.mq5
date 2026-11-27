@@ -50,10 +50,25 @@ void OnStart()
                " — 터미널 히스토리 다운로드(차트에서 해당 기간 스크롤)가 필요할 수 있습니다");
          break;
       }
-      ArrayResize(rates, total + got);
-      ArrayCopy(chunk, rates, total, 0, got);
-      total += got;
-      datetime next = chunk[got - 1].time + periodSec;
+      //--- 자리표시자(빈 히스토리) 걸러내기: time==0 봉은 값이 없다
+      int valid = 0;
+      datetime lastValid = 0;
+      for(int k = 0; k < got; k++)
+         if(chunk[k].time > 0) { valid++; lastValid = chunk[k].time; }
+      if(valid == 0)
+      {
+         Print("CopyRates가 빈 히스토리(자리표시자 ", got, "개) 반환 — ",
+               "차트에서 해당 기간까지 스크롤해 다운로드하거나 ",
+               "도구→옵션→플러그인 '서버에서 히스토리 자동 다운로드' 확인");
+         break;
+      }
+      ArrayResize(rates, total + valid);
+      int dst = total;
+      for(int k = 0; k < got; k++)
+         if(chunk[k].time > 0)
+         { rates[dst] = chunk[k]; dst++; }
+      total += valid;
+      datetime next = lastValid + periodSec;
       if(next <= cursor) break;   // 무진행 방지
       cursor = next;
    }

@@ -47,6 +47,15 @@ def test_candles_parsed_naive_server_time(tmp_path):
     assert c.tick_volume == 142 and c.avg_spread == 35.0
 
 
+def test_utf16le_file_supported(tmp_path):
+    # MT5 FILE_CSV는 UTF-16LE(BOM)로 쓴다 — 실제 내보내기에서 관측됨
+    p = tmp_path / "utf16.csv"
+    p.write_bytes(SAMPLE.encode("utf-16"))  # utf-16 인코딩이 BOM(FF FE)을 붙임
+    meta, candles = load_broker_csv(p)
+    assert meta["symbol"] == "XAUUSDm"
+    assert len(candles) == 3
+
+
 def test_candle_gaps_detects_missing_bars(tmp_path):
     _, candles = load_broker_csv(write_sample(tmp_path))
     gaps = candle_gaps(candles, 15)
