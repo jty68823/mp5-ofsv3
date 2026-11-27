@@ -1,14 +1,16 @@
 # 브로커 데이터 리포트 (MT5 ExportHistory · TESTED: 수치는 우리 코드 계산)
 
 - 소스: XM 데모 터미널 ExportHistory.mq5 내보내기 · 심볼 GOLD · M15 (OBSERVED with source: 브로커 서버 피드)
-- 원본 복사본: `data/raw/GOLD_M15_XMdemo_20260101-20261127.csv` (sha256 첫 12: 40ab7048690a) · 정규화 산출물: `data/processed/GOLD_M15.csv`
-- 봉 수 21,475 · 0값 봉 0 · 범위 2026-01-02 08:00:00 → 2026-11-27 15:00:00 (**브로커 서버시간 naive**, E-027: 서버≈UTC+2 후보 — 미확정)
+- 원본 복사본: `data/raw/GOLD_M15_XMdemo_20261127-2256_v2.csv` (sha256 첫 12: 529453f7d458) · 정규화 산출물: `data/processed/GOLD_M15.csv`
+- 봉 수 21,478 · 0값 봉 0 · 범위 2026-01-02 08:00:00 → 2026-11-27 15:45:00 (**브로커 서버시간 naive**, E-027: 서버≈UTC+2 후보 — 미확정)
 - 증거 기간(E-019: 2026.01.19~27) 커버 봉 수: 634
 
 ## 비용 모델 입력 (AS-10)
 
 - digits 2 · point 0.01000000 · contract_size 100.00 · 변동 스프레드: true
-- 스왑(points 모드): long -69.5000 / short 15.0700
+- 스왑(points 모드): long -69.5000 / short 15.0700 · 3일 부과일 WEDNESDAY
+- volume min/max/step: 0.01000000/50.00000000/0.01000000 · leverage 1000 · tick_value 1.00000000 (× contract 100.00 × point 0.01000000 = 1.00 — point×contract=1.00 일치)
+- 계정(meta v2, 사용자 XM 데모): 통화 JPY · 잔고 5000000.00 — OFSV3 주장 계좌 아님(OQ4 UNKNOWN 유지)
 - 스프레드(points): 평균 41.1 · p50 40.0 · p95 52.0 · 최대 145.0
   (× point 0.01000000 → 평균 0.41 USD/oz)
 
@@ -29,7 +31,7 @@
 - 2026-08: 1,932
 - 2026-09: 2,014
 - 2026-10: 2,024
-- 2026-11: 1,795
+- 2026-11: 1,798
 
 ## 해석 경계
 

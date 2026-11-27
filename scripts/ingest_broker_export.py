@@ -12,7 +12,7 @@ sys.path.insert(0, str(ROOT / "src"))  # noqa: E402
 
 from data.pipeline import Candle, candle_gaps, load_broker_csv  # noqa: E402
 
-RAW = ROOT / "data/raw/GOLD_M15_XMdemo_20260101-20261127.csv"
+RAW = ROOT / "data/raw/GOLD_M15_XMdemo_20261127-2256_v2.csv"  # meta v2 (leverage/rollover/volume 포함)
 OUT_CSV = ROOT / "data/processed/GOLD_M15.csv"
 OUT_MD = ROOT / "research/broker_data_report.md"
 
@@ -65,14 +65,16 @@ def main() -> None:
 
     L = ["# 브로커 데이터 리포트 (MT5 ExportHistory · TESTED: 수치는 우리 코드 계산)", "",
          f"- 소스: XM 데모 터미널 ExportHistory.mq5 내보내기 · 심볼 {meta['symbol']} · M15 (OBSERVED with source: 브로커 서버 피드)",
-         f"- 원본 복사본: `data/raw/GOLD_M15_XMdemo_20260101-20261127.csv` (sha256 첫 12: 40ab7048690a) · 정규화 산출물: `data/processed/GOLD_M15.csv`",
+         f"- 원본 복사본: `data/raw/{RAW.name}` (sha256 첫 12: {__import__('hashlib').sha256(RAW.read_bytes()).hexdigest()[:12]}) · 정규화 산출물: `data/processed/GOLD_M15.csv`",
          f"- 봉 수 {len(candles):,} · 0값 봉 {zero} · 범위 {candles[0].open_time} → {candles[-1].open_time} (**브로커 서버시간 naive**, E-027: 서버≈UTC+2 후보 — 미확정)",
          f"- 증거 기간(E-019: 2026.01.19~27) 커버 봉 수: {len(evidence_days):,}",
          "",
          "## 비용 모델 입력 (AS-10)",
          "",
          f"- digits {meta['digits']} · point {meta['point']} · contract_size {meta['contract_size']} · 변동 스프레드: {meta['spread_floating']}",
-         f"- 스왑(points 모드): long {meta['swap_long']} / short {meta['swap_short']}",
+         f"- 스왑(points 모드): long {meta['swap_long']} / short {meta['swap_short']} · 3일 부과일 {meta.get('swap_rollover3d')}",
+         f"- volume min/max/step: {meta.get('volume_min')}/{meta.get('volume_max')}/{meta.get('volume_step')} · leverage {meta.get('account_leverage')} · tick_value {meta.get('tick_value')} (× contract {meta.get('contract_size')} × point {meta.get('point')} = {float(meta.get('tick_value',1)):.2f} — point×contract={float(meta['point'])*float(meta['contract_size']):.2f} 일치)",
+         f"- 계정(meta v2, 사용자 XM 데모): 통화 {meta.get('account_currency')} · 잔고 {meta.get('account_balance')} — OFSV3 주장 계좌 아님(OQ4 UNKNOWN 유지)",
          f"- 스프레드(points): 평균 {sum(sp)/n:.1f} · p50 {sp[n//2]} · p95 {sp[int(n*0.95)]} · 최대 {sp[-1]}",
          f"  (× point {meta['point']} → 평균 {sum(sp)/n*float(meta['point']):.2f} USD/oz)",
          "",

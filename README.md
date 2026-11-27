@@ -36,11 +36,11 @@ Instagram `@huga_rux`가 소개한 XAUUSD 자동매매 시스템 `OFSV3`를, 공
 | Phase 1 플랫폼 판별 | **완료** — MT5/MQL5 (OBSERVED, 사본 기준). 코드 프레임은 MQL5 API(E-010 정정), Pine 증거 없음 → E-012 UNSUPPORTED |
 | Phase 2 회계 감사 | 완료 — `src/analytics/performance.py` (19 테스트) + `research/performance_claim_audit.md`. 신규 모순 E-018/E-021로 결론 강화 |
 | Phase 3 가설 명세서 | 완료 — H-01~H-10 + assumption_register(AS-12 신규) + config `hypotheses:` |
-| Phase 4 데이터 | **완료** — XM 데모 ExportHistory(GOLD M15) 21,475봉 (2026-01-02~11-27 서버시간) ingest: `data/processed/GOLD_M15.csv` + `research/broker_data_report.md` (32 테스트). Dukascopy는 429/경로 미검증으로 보류 |
-| Phase 5 백테스트 엔진 | **엔진 완료** — `src/backtest/engine.py` + `execution`/`risk`/`analytics/metrics` (62 테스트). 확정봉 신호→다음봉 open 체결(look-ahead 테스트로 강제), 스탑 우선·갭 open 체결, 스왑/수수료/마진 known-scenario 검증, 비용0 vs 비용포함 나란히 검증. 가정·한계: `research/backtest_assumptions.md`. 미수행: 실데이터 ablation 연결(다음 단계) |
+| Phase 4 데이터 | **완료** — XM 데모 ExportHistory(GOLD M15) 21,478봉 (2026-01-02~11-27 서버시간, meta v2 재수출 E-028) ingest: `data/processed/GOLD_M15.csv` + `research/broker_data_report.md`. Dukascopy는 429/경로 미검증으로 보류 |
+| Phase 5 백테스트 엔진 + ablation | **완료** — `src/backtest/engine.py` + `execution`/`risk`/`analytics/metrics`/`signals` (68 테스트). 확정봉 신호→다음봉 open 체결(look-ahead 테스트로 강제), 스탑 우선·갭 open 체결, 스왑(수요일×3)/수수료/마진(leverage 1000) known-scenario 검증, 비용0 vs 비용포함 나란히 검증. 가정·한계: `research/backtest_assumptions.md`. 실데이터 ablation 수행(`research/backtest_ablation.md`): 사전값 baseline PF 0.64(손실), trend 필터 제거가 유일한 흑자 변형(PF 1.66, 비용2배에도 +671) — in-sample 메커니즘 관찰일 뿐 게이트 판정 아님(OOS/walk-forward = Phase 8) |
 | Phase 6 Pine | **근거 소멸 — 우선순위 강등** — 사본에 Pine 증거 없음. TradingView 플랜 확인 전까지 게이트 잠금 유지 |
 | Phase 7 MQL5 | **게이트 해제** — MT5 터미널 + XM 데모계정(JPY Standard, 서버 XMTrading-MT5 3) 확인 (2026-11-27). 자격증명은 저장소에 보관하지 않음 |
-| MT5 환경 | 설치됨 (terminal64/MetaEditor64/metatester64) + 데모 로그인 완료. 브로커 XM → 증거 심볼 `XAUUSDm`(E-020)과 XM 접미사 체계 일치 후보 (INFERRED, 확인 필요) |
+| MT5 환경 | 설치됨 (terminal64/MetaEditor64/metatester64) + 데모 로그인 완료. E-026: XM 데모에 `XAUUSDm` 없음(금=GOLD) → 'XAUUSDm=XM 접미사' 후보 기각 — OFSV3 캡처는 다른 브로커/계좌 가능성 |
 | Python | 3.14.6 |
 
 ## 실행

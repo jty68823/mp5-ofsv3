@@ -40,12 +40,12 @@ M15 봉은 open/high/low/close만 주므로 봉 내 도달 순서를 알 수 없
 |---|---|---|
 | point / contract_size | 0.01 / 100 | OBSERVED (ExportHistory meta) |
 | 스왑(POINTS) | long −69.5 / short +15.07 points/lot/day | OBSERVED |
-| 스왑 3일 부과일(rollover3days) | 미수출 → 매일 1회 근사 | UNKNOWN — 재수출 후 확정 |
+| 스왑 3일 부과일(rollover3days) | WEDNESDAY → `swap_triple_weekday=2` 적용 | OBSERVED (meta v2, E-028) |
 | 커미션 | 0.0 (XM Standard로 알려졌으나 실측 미확보) | UNKNOWN — config knob |
 | slippage | 0.0 기본, 결정론적 adverse points | UNKNOWN(분포 추정 아님) — 스트레스용 |
 | 스프레드 | 봉별 avg_spread_points 실측 (평균 41.1p, p95 52p) | OBSERVED |
-| leverage / margin | meta 미수출 → 기본 None(체크 생략) | UNKNOWN — 재수출 후 확정 |
-| volume step/min/max | meta 미수출 → 0.01/0.01/100 연구값 | UNKNOWN — 재수출 후 확정 |
+| leverage / margin | 1000 → 마진부족 진입거부 활성 | OBSERVED (meta v2, E-028) |
+| volume step/min/max | 0.01 / 0.01 / 50.0 | OBSERVED (meta v2, E-028) |
 
 - 게이트 ③(비용 2배)은 `cost_multiplier=2.0` 하나로 spread/slippage/commission/swap 동시 2배.
 
@@ -60,8 +60,8 @@ M15 봉은 open/high/low/close만 주므로 봉 내 도달 순서를 알 수 없
 - 서버일 변경(봉 open_time의 날짜 변화) 시점에 오픈 포지션へ 스왑 부과.
   타임존 미확정(E-027: 서버≈UTC+2 후보)이 스왑 부과 시점 수 시간 오차를 의미 —
   스왑은 일 합산이라 총액에는 영향 없음.
-- 수요일 3일 부과(XM 금 관행으로 알려짐)는 meta에 `SYMBOL_SWAP_ROLLOVER3DAYS`가 없어
-  미적용(매일 1회). 재수출로 확보 후 `swap_triple_weekday` 설정.
+- 수요일 3일 부과: meta v2가 `SYMBOL_SWAP_ROLLOVER3DAYS=WEDNESDAY` 수출(E-028) →
+  `swap_triple_weekday=2`(Mon=0)로 적용. 부과 시점의 수 시간 오차는 타임존 미확정(E-027) 잔여.
 
 ## 7. martingale/노출 통제 (구조적)
 
@@ -70,3 +70,13 @@ M15 봉은 open/high/low/close만 주므로 봉 내 도달 순서를 알 수 없
 - 전략이 `Intent.lots`를 지정해도 **리스크 사이징 상한 이내로만** 허용(상한 초과 시 축소).
 - 한도 위반(일중 손실/MDD/max positions/gross lots/마진)은 조용한 생략이 아니라
   `events`에 사유가 기록된다 — 감사 가능.
+
+## 8. MDD halt의 의미 (TESTED semantics)
+
+- `max_equity_drawdown_pct` 위반 시 **신규 진입만 차단**하고 열린 포지션은 청산하지 않는다
+  (sticky halt). 따라서 halt 이후에도 마크 equity는 움직이고, 보고되는 equity MDD는
+  halt 전 포지션의 미실현 반납분을 포함한다 — ablation의 20%대 MDD는 이 구조의 산물이지
+  회계 오류가 아니다(Σtrade.net = final−initial 일치 확인).
+- MDD ≤10%는 탐색 우선순위(열화 신호)이지 실패 판정이 아니고, halt 발동 자체는
+  게이트 ③('계좌 붕괴 없음')의 긍정 증거로 읽는다 — 붕괴 여부는 비용2배 스트레스와
+  노출 상한으로 판단한다.

@@ -44,11 +44,11 @@ execution:
   # Phase 5 비용 모델 입력 (research/backtest_assumptions.md §4)
   commission_per_lot: 0.0      # UNKNOWN — XM Standard 실측 미확보, 스트레스 knob로만
   slippage_points: 0.0         # UNKNOWN — 결정론적 adverse, 게이트 ③ 스트레스용
-  leverage: null               # UNKNOWN — meta 재수출로 확보 전까지 마진체크 생략
-  swap_triple_weekday: null    # UNKNOWN — SYMBOL_SWAP_ROLLOVER3DAYS 미수출
-  volume_step: 0.01            # 연구값 — broker meta로 교체 전까지 UNKNOWN
-  volume_min: 0.01
-  volume_max: 100.0
+  leverage: 1000               # OBSERVED (meta v2, 2026-11-27): 사용자 XM 데모 계정 — OFSV3 계좌 아님
+  swap_triple_weekday: 2       # OBSERVED (meta v2): rollover3d=WEDNESDAY (Mon=0)
+  volume_step: 0.01            # OBSERVED (meta v2)
+  volume_min: 0.01             # OBSERVED (meta v2)
+  volume_max: 50.0             # OBSERVED (meta v2)
 
 backtest:
   initial_balance: 10000.0     # 호가통화(USD) 기준 — 계좌통화 JPY 환전은 범위 밖 (assumptions §5)
