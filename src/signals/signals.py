@@ -54,6 +54,24 @@ class SignalConfig:
     adx_threshold: float = 25.0                # ADX ≥ threshold → 추세, 미만 → 횡보
     atr_stop_multiple_trend: float = 3.0       # 추세 레짐 스탑 배수
     atr_stop_multiple_range: float = 1.5       # 횡보 레짐 스탑 배수
+    # --- 복합 레짐 (Phase 8f, AS-09 확장) ---
+    use_composite_regime: bool = False         # ADX 분류 → 레짐별 전용 진입/청산 로직
+    # 추세 레짐 파라미터 (ADX ≥ 25)
+    trend_atr_stop_mult: float = 3.0           # 추세: 와이드 스탑
+    trend_trailing_atr_mult: float = 2.0       # 추세: 트레일링 활성
+    trend_tp_r_multiples: tuple[tuple[float, float], ...] = ((2.0, 0.5),)  # R=2.0× 50% 익절
+    trend_max_hold_bars: int = 200             # 추세: 최대 보유 200봉
+    # 횡보 레짐 파라미터 (ADX < 25)
+    range_atr_stop_mult: float = 1.2           # 횡보: 타이트 스탑
+    range_trailing_atr_mult: float | None = None  # 횡보: 트레일링 없음
+    range_tp_r_multiples: tuple[tuple[float, float], ...] = ((1.0, 1.0),)  # R=1.0× 100% 익절
+    range_max_hold_bars: int = 48              # 횡보: 최대 보유 48봉 (12시간)
+    # 볼린저밴드 + RSI (횡보 진입용)
+    bb_period: int = 20
+    bb_mult: float = 2.0
+    rsi_period: int = 14
+    rsi_oversold: float = 30.0
+    rsi_overbought: float = 70.0
 
 
 def _tr(c: Candle, prev_close: float) -> float:
@@ -140,6 +158,52 @@ def adx_at(bars: list[Candle], i: int, period: int) -> float | None:
     return dx_sum / dx_count
 
 
+def bollinger_bands(bars: list[Candle], i: int, period: int, mult: float) -> tuple[float, float, float] | None:
+    """볼린저밴드 (SMA, 상단, 하단) — bars[i] 포함 직전 period 봉."""
+    if i < period - 1:
+        return None
+    closes = [bars[j].close for j in range(i - period + 1, i + 1)]
+    sma = sum(closes) / period
+    variance = sum((c - sma) ** 2 for c in closes) / period
+    std = variance ** 0.5
+    upper = sma + mult * std
+    lower = sma - mult * std
+    return sma, upper, lower
+
+
+def rsi_at(bars: list[Candle], i: int, period: int) -> float | None:
+    """Wilder smoothing RSI(period) — bars[i] 포함 직전 period 봉."""
+    if i < period:
+        return None
+
+    # 첫 period 봉으로 초기 gain/loss 계산
+    gain_sum = 0.0
+    loss_sum = 0.0
+    for j in range(i - period + 1, i + 1):
+        change = bars[j].close - bars[j - 1].close
+        if change > 0:
+            gain_sum += change
+        else:
+            loss_sum += -change
+
+    avg_gain = gain_sum / period
+    avg_loss = loss_sum / period
+
+    # Wilder smoothing으로 현재 봉까지 업데이트
+    alpha = 1.0 / period
+    for j in range(i - period + 2, i + 1):
+        change = bars[j].close - bars[j - 1].close
+        gain = change if change > 0 else 0.0
+        loss = -change if change < 0 else 0.0
+        avg_gain = avg_gain * (1 - alpha) + gain * alpha
+        avg_loss = avg_loss * (1 - alpha) + loss * alpha
+
+    if avg_loss == 0:
+        return 100.0
+    rs = avg_gain / avg_loss
+    return 100.0 - (100.0 / (1.0 + rs))
+
+
 def make_strategy(cfg: SignalConfig):
     cache: dict[str, float] = {}   # H-04 문턥 1회 계산 캐시
     vol_regime_cache: dict[str, float] = {}  # 변동성 레짐 문턥 (세그먼트별 1회)
@@ -186,6 +250,10 @@ def make_strategy(cfg: SignalConfig):
             if not (cfg.session_start_hour <= hour < cfg.session_end_hour):
                 cache.pop("pb_state", None)
                 return []
+
+        # --- Phase 8f: 복합 레짐 (ADX 분류 → 레짐별 전용 로직) ---
+        if cfg.use_composite_regime:
+            return _composite_regime_strategy(bars, i, n, brk_hi, brk_lo, cur, a, cfg, cache)
 
         # --- Phase 8d: 풀백 진입 로직 ---
         if cfg.entry_mode == "pullback":
@@ -331,3 +399,69 @@ def _pullback_strategy(bars: list[Candle], i: int, n: int,
             cache["pb_state"] = {"dir": -1, "brk_level": brk_lo, "brk_bar_idx": i, "waiting": True}
 
     return []
+
+
+def _composite_regime_strategy(bars: list[Candle], i: int, n: int,
+                                brk_hi: float, brk_lo: float, cur, a: float,
+                                cfg: SignalConfig, cache: dict) -> list[Intent]:
+    """Phase 8f: 복합 레짐 — ADX 분류 후 레짐별 전용 진입/청산 로직.
+
+    레짐 분류:
+    - ADX ≥ 25 (추세): 브레이크아웃 진입 + ATR 3.0× 스탑 + 트레일링 2.0× + R=2.0×50% 익절 + 최대 200봉
+    - ADX < 25 (횡보): 볼린저밴드+RSI 평균회귀 진입 + ATR 1.2× 스탑 + 트레일링 없음 + R=1.0×100% 익절 + 최대 48봉
+    """
+    # ADX로 현재 레짐 판단
+    adx = adx_at(bars, i, cfg.adx_period)
+    if adx is None:
+        return []  # ADX 계산 불가 시 진입 안 함
+
+    is_trend = adx >= cfg.adx_threshold
+
+    # --- 추세 레짐: 브레이크아웃 추종 ---
+    if is_trend:
+        # 브레이크아웃 신호
+        sig = 1 if cur.close > brk_hi else (-1 if cur.close < brk_lo else 0)
+        if sig == 0 or (sig < 0 and not cfg.allow_short):
+            return []
+
+        # 추세 레짐 전용 파라미터
+        stop_mult = cfg.trend_atr_stop_mult
+        trailing_mult = cfg.trend_trailing_atr_mult
+        tp_r = cfg.trend_tp_r_multiples
+        max_hold = cfg.trend_max_hold_bars
+        tag = f"bo_trend{n}"
+
+    # --- 횡보 레짐: 볼린저밴드 + RSI 평균회귀 ---
+    else:
+        # BB + RSI 계산
+        bb = bollinger_bands(bars, i, cfg.bb_period, cfg.bb_mult)
+        rsi = rsi_at(bars, i, cfg.rsi_period)
+        if bb is None or rsi is None:
+            return []
+        _, bb_upper, bb_lower = bb
+
+        # 롱: BB 하단 터치 + RSI 과매도
+        sig_long = (cur.close <= bb_lower) and (rsi <= cfg.rsi_oversold)
+        # 숏: BB 상단 터치 + RSI 과매수
+        sig_short = (cur.close >= bb_upper) and (rsi >= cfg.rsi_overbought) and cfg.allow_short
+
+        if sig_long:
+            sig = 1
+        elif sig_short:
+            sig = -1
+        else:
+            return []
+
+        # 횡보 레짐 전용 파라미터
+        stop_mult = cfg.range_atr_stop_mult
+        trailing_mult = cfg.range_trailing_atr_mult
+        tp_r = cfg.range_tp_r_multiples
+        max_hold = cfg.range_max_hold_bars
+        tag = f"bb_range{n}"
+
+    # 공통: 스탑 계산 및 인텐트 반환
+    stop = cur.close - sig * stop_mult * a
+    return [Intent(sig, stop=stop, tag=tag,
+                    trailing_atr_multiple=trailing_mult,
+                    tp_r_multiples=tp_r,
+                    max_hold_bars=max_hold)]

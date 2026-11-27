@@ -45,6 +45,7 @@ Instagram `@huga_rux`가 소개한 XAUUSD 자동매매 시스템 `OFSV3`를, 공
 | Phase 8c 레짐/세션 | **완료** — 사전등록(작성 후) → 3종(C1 세션/C2 변동성레짐/C3 결합) 전면 기각(`research/phase8c_walkforward.md`). C1: ①PASS·③PASS·②FAIL(top5 302%). C2: ①PASS·③PASS·②FAIL(top5 71%). C3: ①FAIL·②FAIL. 필터만으로는 2026-05 단일레짐 집중 해소 불가. |
 | Phase 8d 풀백 진입 | **완료** — 사전등록 → 3종(D1 풀백/D2 풀백+세션/D3 풀백+레짐) 전면 기각(`research/phase8d_walkforward.md`). D1: ①PASS·③PASS·②FAIL(top5 286%). D2: ①FAIL·②FAIL. D3: ①PASS·③PASS·②FAIL(top5 187%). 풀백으로도 2026-05 단일레짐 집중 해소 불가. |
 | Phase 8e 동적 스탑 | **완료** — 사전등록 → 2종(E0 대조 고정2.0×/E1 ADX 레짐별) 전면 기각(`research/phase8e_walkforward.md`). E0: ①PASS·③PASS·②FAIL(top5 125%). E1: ①PASS·③PASS·②FAIL(top5 790%, 기대값 77% 감소, 비용2배 음전). ADX 레짐 분류가 M15에서 역효과. |
+| Phase 8f 복합 레짐 | **완료** — 사전등록 → 2종(F0 대조/F1 전용 로직) 게이트 판정(`research/phase8f_walkforward.md`). F0: ①PASS·③PASS·②FAIL(top5 125%). **F1: ①PASS·②부분통과(top5 27% ✅ PF 1.18✗)·③PASS(cost2 net 865.90)**. **최초로 top5 집중도 게이트 통과**(125%→27%), 단 PF 1.2 미달. 복합 레짐 접근법 메커니즘 검증. |
 | MT5 환경 | 설치됨 (terminal64/MetaEditor64/metatester64) + 데모 로그인 완료. E-026: XM 데모에 `XAUUSDm` 없음(금=GOLD) → 'XAUUSDm=XM 접미사' 후보 기각 — OFSV3 캡처는 다른 브로커/계좌 가능성 |
 | Python | 3.14.6 |
 
