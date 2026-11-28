@@ -1,0 +1,343 @@
+{
+  "reel_5_crash": {
+    "period": "reel_5_crash",
+    "bars": 225,
+    "signals": 1,
+    "trades": 0,
+    "total_pnl_points": 0,
+    "winrate": 0,
+    "avg_pnl": 0,
+    "regime_dist": {
+      "trend": 177,
+      "unknown": 33,
+      "range": 15
+    },
+    "sample_trades": []
+  },
+  "reel_2_week": {
+    "period": "reel_2_week",
+    "bars": 358,
+    "signals": 7,
+    "trades": 3,
+    "total_pnl_points": -90.84700454380481,
+    "winrate": 0.3333333333333333,
+    "avg_pnl": -30.282334847934937,
+    "regime_dist": {
+      "trend": 214,
+      "range": 88,
+      "unknown": 56
+    },
+    "sample_trades": [
+      {
+        "entry_time": "2026-11-24 02:30:00",
+        "entry_price": 3657.06,
+        "side": "buy",
+        "regime": "trend",
+        "reason": "breakout_long",
+        "exit_time": "2026-11-24 03:30:00",
+        "exit_price": 3659.063142857143,
+        "pnl": 2.003142857142848,
+        "exit_reason": "partial_tp"
+      },
+      {
+        "entry_time": "2026-11-24 17:00:00",
+        "entry_price": 3602.6,
+        "side": "sell",
+        "regime": "trend",
+        "reason": "breakout_short",
+        "exit_time": "2026-11-25 03:45:00",
+        "exit_price": 3612.2815119999077,
+        "pnl": -9.681511999907798,
+        "exit_reason": "tp_mid_vwap"
+      },
+      {
+        "entry_time": "2026-11-25 13:30:00",
+        "entry_price": 3510.53,
+        "side": "sell",
+        "regime": "trend",
+        "reason": "breakout_short",
+        "exit_time": "2026-11-26 03:00:00",
+        "exit_price": 3593.69863540104,
+        "pnl": -83.16863540103986,
+        "exit_reason": "tp_mid_vwap"
+      }
+    ]
+  },
+  "reel_6_week": {
+    "period": "reel_6_week",
+    "bars": 460,
+    "signals": 3,
+    "trades": 1,
+    "total_pnl_points": 21.777026617439788,
+    "winrate": 1.0,
+    "avg_pnl": 21.777026617439788,
+    "regime_dist": {
+      "trend": 363,
+      "unknown": 65,
+      "range": 32
+    },
+    "sample_trades": [
+      {
+        "entry_time": "2026-11-16 17:45:00",
+        "entry_price": 3858.74,
+        "side": "sell",
+        "regime": "trend",
+        "reason": "breakout_short",
+        "exit_time": "2026-11-19 03:15:00",
+        "exit_price": 3836.96297338256,
+        "pnl": 21.777026617439788,
+        "exit_reason": "tp_mid_vwap"
+      }
+    ]
+  },
+  "reel_7_week": {
+    "period": "reel_7_week",
+    "bars": 460,
+    "signals": 3,
+    "trades": 1,
+    "total_pnl_points": 21.777026617439788,
+    "winrate": 1.0,
+    "avg_pnl": 21.777026617439788,
+    "regime_dist": {
+      "trend": 363,
+      "unknown": 65,
+      "range": 32
+    },
+    "sample_trades": [
+      {
+        "entry_time": "2026-11-16 17:45:00",
+        "entry_price": 3858.74,
+        "side": "sell",
+        "regime": "trend",
+        "reason": "breakout_short",
+        "exit_time": "2026-11-19 03:15:00",
+        "exit_price": 3836.96297338256,
+        "pnl": 21.777026617439788,
+        "exit_reason": "tp_mid_vwap"
+      }
+    ]
+  },
+  "reel_8_week": {
+    "period": "reel_8_week",
+    "bars": 460,
+    "signals": 7,
+    "trades": 3,
+    "total_pnl_points": -63.052106335907865,
+    "winrate": 0.0,
+    "avg_pnl": -21.017368778635955,
+    "regime_dist": {
+      "trend": 324,
+      "range": 71,
+      "unknown": 65
+    },
+    "sample_trades": [
+      {
+        "entry_time": "2026-11-10 11:00:00",
+        "entry_price": 4095.36,
+        "side": "buy",
+        "regime": "range",
+        "reason": "bb_rsi_long",
+        "exit_time": "2026-11-10 12:15:00",
+        "exit_price": 4086.941142857143,
+        "pnl": -8.418857142857178,
+        "exit_reason": "trail_stop"
+      },
+      {
+        "entry_time": "2026-11-10 15:30:00",
+        "entry_price": 4056.42,
+        "side": "sell",
+        "regime": "trend",
+        "reason": "breakout_short",
+        "exit_time": "2026-11-11 11:15:00",
+        "exit_price": 4088.7526127329593,
+        "pnl": -32.332612732959205,
+        "exit_reason": "tp_mid_vwap"
+      },
+      {
+        "entry_time": "2026-11-11 15:30:00",
+        "entry_price": 4032.87,
+        "side": "sell",
+        "regime": "trend",
+        "reason": "breakout_short",
+        "exit_time": "2026-11-13 04:00:00",
+        "exit_price": 4055.1706364600914,
+        "pnl": -22.300636460091482,
+        "exit_reason": "tp_mid_vwap"
+      }
+    ]
+  },
+  "reel_9_week": {
+    "period": "reel_9_week",
+    "bars": 460,
+    "signals": 9,
+    "trades": 4,
+    "total_pnl_points": -20.42220740314451,
+    "winrate": 0.25,
+    "avg_pnl": -5.105551850786128,
+    "regime_dist": {
+      "trend": 302,
+      "range": 94,
+      "unknown": 64
+    },
+    "sample_trades": [
+      {
+        "entry_time": "2026-10-27 14:15:00",
+        "entry_price": 4021.3,
+        "side": "sell",
+        "regime": "range",
+        "reason": "bb_rsi_short",
+        "exit_time": "2026-10-27 15:00:00",
+        "exit_price": 4029.649428571429,
+        "pnl": -8.349428571428689,
+        "exit_reason": "stop"
+      },
+      {
+        "entry_time": "2026-10-27 16:15:00",
+        "entry_price": 4043.64,
+        "side": "sell",
+        "regime": "range",
+        "reason": "bb_rsi_short",
+        "exit_time": "2026-10-27 16:45:00",
+        "exit_price": 4053.492,
+        "pnl": -9.852000000000317,
+        "exit_reason": "stop"
+      },
+      {
+        "entry_time": "2026-10-27 17:00:00",
+        "entry_price": 4057.33,
+        "side": "sell",
+        "regime": "range",
+        "reason": "bb_rsi_short",
+        "exit_time": "2026-10-28 02:30:00",
+        "exit_price": 4061.3655,
+        "pnl": -4.035499999999956,
+        "exit_reason": "tp_mid_vwap"
+      },
+      {
+        "entry_time": "2026-10-29 07:45:00",
+        "entry_price": 4024.65,
+        "side": "sell",
+        "regime": "trend",
+        "reason": "breakout_short",
+        "exit_time": "2026-10-30 02:30:00",
+        "exit_price": 4022.8352788317156,
+        "pnl": 1.81472116828445,
+        "exit_reason": "tp_mid_vwap"
+      }
+    ]
+  },
+  "reel_10_week": {
+    "period": "reel_10_week",
+    "bars": 460,
+    "signals": 9,
+    "trades": 4,
+    "total_pnl_points": -20.42220740314451,
+    "winrate": 0.25,
+    "avg_pnl": -5.105551850786128,
+    "regime_dist": {
+      "trend": 302,
+      "range": 94,
+      "unknown": 64
+    },
+    "sample_trades": [
+      {
+        "entry_time": "2026-10-27 14:15:00",
+        "entry_price": 4021.3,
+        "side": "sell",
+        "regime": "range",
+        "reason": "bb_rsi_short",
+        "exit_time": "2026-10-27 15:00:00",
+        "exit_price": 4029.649428571429,
+        "pnl": -8.349428571428689,
+        "exit_reason": "stop"
+      },
+      {
+        "entry_time": "2026-10-27 16:15:00",
+        "entry_price": 4043.64,
+        "side": "sell",
+        "regime": "range",
+        "reason": "bb_rsi_short",
+        "exit_time": "2026-10-27 16:45:00",
+        "exit_price": 4053.492,
+        "pnl": -9.852000000000317,
+        "exit_reason": "stop"
+      },
+      {
+        "entry_time": "2026-10-27 17:00:00",
+        "entry_price": 4057.33,
+        "side": "sell",
+        "regime": "range",
+        "reason": "bb_rsi_short",
+        "exit_time": "2026-10-28 02:30:00",
+        "exit_price": 4061.3655,
+        "pnl": -4.035499999999956,
+        "exit_reason": "tp_mid_vwap"
+      },
+      {
+        "entry_time": "2026-10-29 07:45:00",
+        "entry_price": 4024.65,
+        "side": "sell",
+        "regime": "trend",
+        "reason": "breakout_short",
+        "exit_time": "2026-10-30 02:30:00",
+        "exit_price": 4022.8352788317156,
+        "pnl": 1.81472116828445,
+        "exit_reason": "tp_mid_vwap"
+      }
+    ]
+  },
+  "reel_11_week": {
+    "period": "reel_11_week",
+    "bars": 460,
+    "signals": 3,
+    "trades": 1,
+    "total_pnl_points": 45.11472209638123,
+    "winrate": 1.0,
+    "avg_pnl": 45.11472209638123,
+    "regime_dist": {
+      "trend": 368,
+      "unknown": 52,
+      "range": 40
+    },
+    "sample_trades": [
+      {
+        "entry_time": "2026-10-19 16:30:00",
+        "entry_price": 4153.34,
+        "side": "sell",
+        "regime": "trend",
+        "reason": "breakout_short",
+        "exit_time": "2026-10-23 15:00:00",
+        "exit_price": 4108.225277903619,
+        "pnl": 45.11472209638123,
+        "exit_reason": "tp_mid_vwap"
+      }
+    ]
+  },
+  "reel_12_week": {
+    "period": "reel_12_week",
+    "bars": 460,
+    "signals": 3,
+    "trades": 1,
+    "total_pnl_points": 45.11472209638123,
+    "winrate": 1.0,
+    "avg_pnl": 45.11472209638123,
+    "regime_dist": {
+      "trend": 368,
+      "unknown": 52,
+      "range": 40
+    },
+    "sample_trades": [
+      {
+        "entry_time": "2026-10-19 16:30:00",
+        "entry_price": 4153.34,
+        "side": "sell",
+        "regime": "trend",
+        "reason": "breakout_short",
+        "exit_time": "2026-10-23 15:00:00",
+        "exit_price": 4108.225277903619,
+        "pnl": 45.11472209638123,
+        "exit_reason": "tp_mid_vwap"
+      }
+    ]
+  }
+}
