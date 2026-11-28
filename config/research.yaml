@@ -68,3 +68,55 @@ hypotheses:
   hedge_mode: "NETTING"            # H-07: NETTING | HEDGING | PARTIAL_HEDGE | NO_HEDGE
   order_split_children: 1          # H-08 (실험값 3)
   compounding: true                # H-10
+
+# Phase 8g G2 복합 레짐 파라미터 (research/phase8g_preregistration.md)
+# SignalConfig 기본값 = Phase 8g 값 (G1은 명시적 오버라이드로 Phase 8f 값 사용)
+composite_regime:
+  adx_period: 14
+  adx_trend_threshold: 25.0
+  adx_range_max: 20.0              # H-13: ADX ≤ 20 추가 확인 (강한 횡보만)
+  # 추세 레짐
+  trend_breakout_bars: 20
+  trend_atr_stop_mult: 3.0
+  trend_trail_mult: 1.8            # H-13: 2.0 → 1.8
+  trend_partial_r: 1.8             # H-13: 2.0 → 1.8
+  trend_partial_pct: 0.4           # H-13: 50% → 40%
+  trend_max_hold_bars: 150         # H-13: 200 → 150
+  # 횡보 레짐
+  range_bb_period: 20
+  range_bb_std: 2.0
+  range_bb_width_min_pct: 0.5      # H-13: BB 폭 ≥ 0.5%×close 필터
+  range_rsi_period: 14
+  range_rsi_oversold: 25           # H-13: 30 → 25
+  range_rsi_overbought: 75         # H-13: 70 → 75
+  range_atr_stop_mult: 1.2
+  range_tp_r: 1.0
+  range_max_hold_bars: 36          # H-13: 48 → 36
+
+# Aurum-Lux OFS v2 시장 정보 (2026-11-28 조사, research/strategy_hypotheses.md H-14)
+# CLAIMED 수치(실적 주장)는 게이트 검증 불가 — 구조적 단서만 파라미터화
+aurum_lux_reference:
+  # 타임프레임 차이: 우리 M15 vs OFS v2 M5 (3배 빈도)
+  timeframe: "M5"
+  # 브로커/스프레드 환경: Doo Prime 0.1 pips vs 우리 XM 4.1 pips (40배 차이)
+  broker: "Doo Prime"
+  spread_pips: 0.1
+  execution_ms: 12
+  # 운용 시간: JST 08:00 ~ 익일 03:00 (19시간)
+  session_start_jst: "08:00"
+  session_end_jst: "03:00"
+  # 뉴스 회피: 30분 (우리 15분 대비 2배)
+  news_block_minutes: 30
+  # 진입 필터: BB(20, 2.0) 렌지 확인 + 스프레드 적응형
+  bb_period: 20
+  bb_std: 2.0
+  spread_adaptive_entry: true
+  # 자동 손절 내장 (상세 미공개)
+  auto_sl: true
+  # 추천 계좌: 센트 계좌 (잔고 100배 표시)
+  cent_account_optimized: true
+  # 실적 주장 (CLAIMED - 검증 불가, 참조만)
+  claimed_pf: 2.6
+  claimed_winrate: 0.905
+  claimed_avg_dd_pct: 25.5
+  claimed_monthly_roi_pct: 10.4
