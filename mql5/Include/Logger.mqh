@@ -58,14 +58,29 @@ public:
       StringReplace(timestamp, " ", "_");
       m_file_name = prefix + "_" + timestamp + ".csv";
 
-      // 파일 열기 (공통 폴더: TerminalInfoString(TERMINAL_COMMONDATA_PATH) + "\\OFSV3\\Logs\\")
-      string log_dir = TerminalInfoString(TERMINAL_COMMONDATA_PATH) + "\\OFSV3\\Logs\\";
-      if(!FolderCreate(log_dir, true))
+      // 파일 열기 (인스턴스 데이터 폴더: TerminalInfoString(TERMINAL_DATA_PATH) + "\\MQL5\\Files\\OFSV3\\Logs\\")
+      string log_dir = TerminalInfoString(TERMINAL_DATA_PATH) + "\\MQL5\\Files\\OFSV3\\Logs\\";
+      string rel_log_dir = "OFSV3\\Logs\\";  // MQL5\Files 기준 상대 경로
+
+      // MQL5 샌드박스: FolderCreate/FileOpen 모두 MQL5\Files 기준 **상대 경로**만 허용
+      FolderCreate("OFSV3");           // MQL5\Files\OFSV3
+      FolderCreate("OFSV3\\Logs");     // MQL5\Files\OFSV3\Logs
+      // 결과 무시: 이미 존재해도 OK
+
+      // 파일 열기 전 디렉토리 쓰기 테스트 (상대 경로 사용)
+      int test_handle = FileOpen(rel_log_dir + "test_write.tmp", FILE_WRITE | FILE_BIN);
+      if(test_handle != INVALID_HANDLE)
       {
-         Print("Logger: Failed to create log directory: ", log_dir);
+         FileClose(test_handle);
+         FileDelete(rel_log_dir + "test_write.tmp");
+         Print("Logger: Directory writable OK: ", log_dir);
+      }
+      else
+      {
+         Print("Logger: Directory NOT writable! err=", GetLastError(), " path=", log_dir);
       }
 
-      m_file_handle = FileOpen(log_dir + m_file_name, FILE_WRITE | FILE_CSV | FILE_ANSI, ',');
+      m_file_handle = FileOpen(rel_log_dir + m_file_name, FILE_WRITE | FILE_CSV | FILE_ANSI, ',');
       if(m_file_handle == INVALID_HANDLE)
       {
          Print("Logger: Failed to open log file: ", m_file_name, " error=", GetLastError());

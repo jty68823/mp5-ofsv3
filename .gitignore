@@ -1,14 +1,40 @@
-# Python
+# Build artifacts
+*.ex5
+*.log
+compile*.log
+
+# MT5 tester reports
+ReportTester-*.html
+ReportTester-*.png
+
+# Python cache
 __pycache__/
 *.pyc
-.pytest_cache/
-.venv/
-*.egg-info/
+*.pyo
 
-# 데이터 원본/정제본 — git에 올리지 않음 (plan §6.3 read-only 원본 정책)
-data/raw/
-data/processed/
+# Data files
+*.parquet
+*.csv
+signals.parquet
+trades_*.csv
 
-# 증거 원본 이미지는 git에 올리지 않음 (plan §10)
-evidence/screenshots/*
-!evidence/screenshots/.gitkeep
+# Logs
+logs/
+*.log
+
+# Config local
+config_development.yaml
+config_production.yaml
+
+# IDE
+.vscode/
+.idea/
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Scripts output
+scripts/aside_*.js
+*.jpg
+*.png

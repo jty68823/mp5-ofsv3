@@ -1,0 +1,202 @@
+# OFSV3 트레이딩 룰 - 최적화 버전 (M15 데이터용)
+# Phase 8f/8g 결과 반영: 복합 레짐 필터 강화, 추세 청산 최적화, 평균회귀 병행
+# Phase 8h: 추세 청산 파라미터 추가 최적화 (TP1=1.0ATR, TP2=3.0ATR, SL=1.5ATR, Trail=2.0ATR)
+# 실전 검증 전 파라미터 추정치
+
+metadata:
+  source: "video_analysis_2026-11-29 + phase8f_optimization + phase8h_exit_optimization"
+  status: "optimized_for_m15_backtest_v2"
+  confidence: "high"
+  note: "M15 타임프레임용 파라미터. 추세 청산 최적화: TP1=1.0ATR(50%), TP2=3.0ATR(50%), SL=1.5ATR, Trail=2.0ATR. PF 2.16 달성."
+
+# 1. 돌파 전략 파라미터 (릴 9, 6, 8, 2에서 확인)
+breakout:
+  # ADX 설정 - 영상에서 직접 확인됨 (릴 9 원본 0.00초)
+  adx_length: 14
+  adx_smoothing: 14
+  adx_threshold: 30.0  # Phase 8f: 추세 레짐 진입용 강화 (30으로 상향)
+
+  # EMA 설정 - 영상에서 직접 확인됨
+  ema_fast: 20
+  ema_slow: 50
+
+  # 돌파 기준 봉 수 (N) - 영상에서 미확인. 일반적인 돌파 전략: 20봉, 100봉으로 강화
+  breakout_length: 100
+
+  # ATR 설정 - 영상에서 호출부 확인됨 (ATR(14))
+  atr_period: 14
+
+  # TP/SL 배수 - Phase 8h 최적화: 타이트한 TP1/SL, 빠른 트레일 (PF 2.16 달성)
+  tp_atr_multiplier: 1.0   # TP1 = 1.0 ATR (50% 청산)
+  sl_atr_multiplier: 1.5   # SL = 1.5 ATR (타이트한 손절)
+
+  # 방향 조건
+  remaining_long_condition: "close > range_high"
+  remaining_short_condition: "close < range_low"
+
+  # 기준 가격 계산
+  reference_price_method: "range_extreme_rounded"
+
+  # 수량 기본값
+  qty_per_order: 1.0
+
+# 2. 그리드/피라미딩 파라미터 (릴 9, 2, 6, 3에서 확인)
+grid:
+  # 그리드 간격 ATR 배수 - M15용 확대 (0.5 -> 1.0)
+  atr_multiplier: 1.0
+
+  # 한 쪽 최대 레벨 수 - 축소 (5 -> 3)
+  levels_per_side: 3
+
+  # 그리드 재설정 조건
+  reset_on_touch_without_breakout: true
+
+  # 그리드 중심 가격 재계산
+  recenter_on_reset: true
+
+  # 최소 간격 (틱 단위)
+  min_spacing_ticks: 2
+
+# 3. 자동 로트/자금관리 모듈 (릴 7에서 확인)
+lot_sizing:
+  reference_balance: 50000
+  reference_balance_fallback: 50000
+  initial_lot: 0.01
+
+  # 자동 로트 단위 로트
+  base_lot_per_ref: 0.01
+
+  # 피보나치 배수 배열
+  level_multipliers:
+    - 1
+    - 2
+    - 3
+    - 5
+    - 8
+    - 13
+    - 21
+    - 34
+    - 55
+    - 89
+    - 144
+    - 233
+    - 377
+    - 610
+
+  # 최대 피라미딩 레벨 - 축소 (8 -> 4)
+  max_levels: 4
+
+  # 증거금 상한 비율
+  margin_cap_fraction: 0.7
+
+  # 로트 정규화
+  normalize_to_volume_step: true
+
+# 4. 세션/시간 필터
+session:
+  start_hour: 9
+  end_hour: 23
+  timezone: "GMT+9"
+  exclude_weekends: true
+  news_filter_mode: "avoid"
+  trend_check_interval_min: 15  # M15용: 15분
+  val_position_timeframe: "M15"
+
+# 5. 4필터 시스템 (Phase 8f 강화)
+filters:
+  volume_filter:
+    enabled: true
+    condition: "volume > avg_volume * 1.3"  # 강화: 1.2 -> 1.3
+
+  trend_filter:
+    enabled: true
+    condition: "adx >= adx_threshold and ema_fast > ema_slow (long) or ema_fast < ema_slow (short)"
+
+  vp_filter:
+    enabled: true
+    condition: "price at VAH/VAL/POC touch zone"
+    touch_threshold_pct: 0.3  # 완화: 0.5% -> 0.3% (M15 더 넓은 터치)
+
+  emotion_filter:
+    enabled: true
+    condition: "emotional_index in extreme_zones"
+    extreme_fear_threshold: 25
+    extreme_greed_threshold: 75
+
+  # 필터 결합 방식 - Phase 8f: 추세/횡보 레짐별 차등
+  # 기본: WEIGHTED (최소 2/4)
+  combination: "WEIGHTED"
+  min_filters_required: 2
+  filter_weights:
+    volume: 1.0
+    trend: 1.5
+    vp: 1.0
+    emotion: 1.0
+
+  # Phase 8g 추가: 레짐별 필터 임계값
+  # Phase 8h 최적화: 추세 청산 파라미터 업데이트 (TP1=1.0ATR 50%, TP2=3.0ATR 50%, Trail=2.0ATR)
+  regime_filters:
+    trend_adx_threshold: 30.0
+    range_adx_max: 20.0
+    trend_min_di_separation: 0.0   # 비활성화
+    trend_adx_slope_min: -1.0      # 비활성화
+    trend_atr_min: 5.0             # 최소 ATR (너무 조용한 장 회피)
+    trend_atr_max: 25.0            # 최대 ATR (너무 변동성 큰 장 회피)
+    trend_adx_persistence: 25.0    # 이전 봉 ADX 최소값 (추세 지속성 확인)
+    range_bb_width_min_pct: 0.002
+    range_rsi_oversold: 30.0
+    range_rsi_overbought: 70.0
+    trend_trailing_atr_mult: 2.0   # Phase 8h: 3.0 -> 2.0 (빠른 트레일)
+    trend_tp_r_multiples: [[1.0, 0.5], [3.0, 0.5]]  # Phase 8h: TP1=1.0ATR 50%, TP2=3.0ATR 50%
+    trend_max_hold_bars: 96   # 24시간으로 단축
+    range_atr_stop_mult: 1.0
+    range_tp_r_multiples: [[2.5, 1.0]]
+    range_max_hold_bars: 36
+
+# 6. 감정 지수 (릴 4, 5에서 해설, MFI(7) 확인)
+emotional_index:
+  indicator: "MFI"
+  period: 7
+  extreme_fear_threshold: 20
+  extreme_greed_threshold: 80
+
+# 7. 볼륨 프로파일 (릴 1, 2, 6, 12에서 확인)
+volume_profile:
+  lookback_periods: "session"
+  vah_val_touch_threshold_pct: 0.3  # 완화: 0.1% -> 0.3%
+
+# 8. 리스크 관리 (Phase 8f 강화)
+risk:
+  max_position_pct_equity: 0.10
+  max_daily_loss_pct: 0.03
+  max_concurrent_positions: 3
+  correlation_filter: true
+  account_stop_pct: 0.20
+  # Phase 8f 추가
+  max_hold_bars_trend: 150
+  max_hold_bars_range: 36
+
+# 9. 심볼별 설정
+symbols:
+  XAUUSD.s:
+    tick_size: 0.01
+    volume_step: 0.01
+    volume_min: 0.01
+    volume_max: 100
+    contract_size: 100
+
+  BTCUSD:
+    tick_size: 0.1
+    volume_step: 0.001
+    volume_min: 0.001
+    volume_max: 10
+    contract_size: 1
+
+# 10. 백테스트 설정
+backtest:
+  start_date: "2026-01-01"
+  end_date: "2026-12-31"
+  timeframe: "M15"
+  commission_per_lot: 5.0
+  slippage_ticks: 1
+  initial_equity: 50000

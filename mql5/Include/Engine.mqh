@@ -10,11 +10,11 @@
 
 #include "Logger.mqh"
 
-//--- 설정 구조체 (Phase 8g G2 파라미터 고정)
+//--- 설정 구조체 (Phase 8h 최적화 파라미터)
 struct SConfig
 {
    //--- 공통
-   string         Symbol;              // 심볼 (GOLD)
+   string         Symbol;              // 심볼 (GOLD/XAUUSD.s)
    ENUM_TIMEFRAMES Timeframe;          // 타임프레임 (PERIOD_M15)
    int            Magic;               // 매직 넘버
    bool           DryRun;              // true=시뮬만, false=실주문(Phase 9에서는 무조건 true)
@@ -29,49 +29,57 @@ struct SConfig
    double         VolumeMax;           // 최대 랏 (50.0)
    int            Leverage;            // 레버리지 (1000)
 
-   //--- ADX 레짐 분류
+   //--- ADX 레짐 분류 (Phase 8h)
    int            AdxPeriod;           // 14
-   double         AdxThreshold;        // 25.0
+   double         AdxThreshold;        // 30.0 (Phase 8h: 상향)
+   double         AdxPersistence;      // 25.0 (이전 봉 ADX 최소값, 추세 지속성 확인)
+   double         AtrMin;              // 5.0 (최소 ATR, 너무 조용한 장 회피)
+   double         AtrMax;              // 25.0 (최대 ATR, 너무 변동성 큰 장 회피)
 
-   //--- 추세 레짐 (ADX >= 25)
-   int            TrendLookback;       // 20 (브레이크아웃)
-   double         TrendAtrStopMult;    // 3.0
-   double         TrendTrailingMult;   // 1.8
-   double         TrendTpRMult;        // 1.8 (R-배수)
-   double         TrendTpRatio;        // 0.4 (40% 부분익절)
-   int            TrendMaxHoldBars;    // 150
+   //--- 추세 레짐 (ADX >= 30, ATR 5-25) - Phase 8h
+   int            TrendLookback;       // 100 (브레이크아웃, Phase 8h: 100)
+   double         TrendAtrStopMult;    // 1.5 (SL = 1.5 ATR, Phase 8h)
+   double         TrendTrailingMult;   // 2.0 (트레일링 = 2.0 ATR, Phase 8h)
+   double         TrendTp1RMult;       // 1.0 (TP1 = 1.0 ATR, Phase 8h)
+   double         TrendTp1Ratio;       // 0.5 (TP1 50% 청산, Phase 8h)
+   double         TrendTp2RMult;       // 3.0 (TP2 = 3.0 ATR, Phase 8h)
+   double         TrendTp2Ratio;       // 0.5 (TP2 50% 청산, Phase 8h)
+   int            TrendMaxHoldBars;    // 96 (최대 보유 24시간, Phase 8h)
 
-   //--- 횡보 레짐 (ADX < 25)
+   //--- 횡보 레짐 (ADX < 20) - 현재 비활성화 (Phase 8g/8h 검증 결과 비수익)
    int            RangeBbPeriod;       // 20
    double         RangeBbMult;         // 2.0
    int            RangeRsiPeriod;      // 14
-   double         RangeRsiOversold;    // 25.0
-   double         RangeRsiOverbought;  // 75.0
-   double         RangeBbWidthMinPct;  // 0.005 (0.5%)
+   double         RangeRsiOversold;    // 30.0
+   double         RangeRsiOverbought;  // 70.0
+   double         RangeBbWidthMinPct;  // 0.002 (0.2%)
    double         RangeAdxMax;         // 20.0
-   double         RangeAtrStopMult;    // 1.2
+   double         RangeAtrStopMult;    // 1.0
    int            RangeMaxHoldBars;    // 36
 
-   //--- 비용 모델 (백테스트와 동일 가정)
+   //--- 비용 모델 (Phase 8h 백테스트 가정)
    double         SpreadPoints;        // 스프레드 포인트 (실시간 측정)
-   double         SlippagePoints;      // 슬리피지 포인트 (백테스트: adverse 1.5p)
-   double         CommissionPerLot;    // 수수료 $/lot (백테스트: 0 가정)
+   double         SlippagePoints;      // 슬리피지 포인트 (1 tick = 0.01)
+   double         CommissionPerLot;    // 수수료 $/lot (Phase 8h: $5/lot)
    int            SwapTripleWeekday;   // 수요일=2 (0=일, 2=수)
 };
 
-//--- 포지션 상태 (시뮬용)
+//--- 포지션 상태 (시뮬용) - Phase 8h: 듀얼 TP 지원
 struct SPosition
 {
    long           Ticket;              // 가상 티켓
    int            Direction;           // +1=BUY, -1=SELL
-   double         Volume;              // 랏
+   double         Volume;              // 현재 잔여 랏
    double         EntryPrice;          // 진입가
    double         StopLoss;            // 손절가
+   double         Tp1Price;            // TP1 가격 (Phase 8h)
+   double         Tp2Price;            // TP2 가격 (Phase 8h)
    datetime       EntryTime;           // 진입 시각 (datetime)
    int            EntryBarIndex;       // 진입 봉 인덱스
    double         HighestPrice;        // 진입 후 최고가 (트레일링용)
    double         LowestPrice;         // 진입 후 최저가 (트레일링용)
-   bool           PartialTaken;        // 부분익절 여부
+   bool           Tp1Taken;            // TP1 청산 여부 (Phase 8h)
+   bool           Tp2Taken;            // TP2 청산 여부 (Phase 8h)
    double         RealizedPnl;         // 실현 손익 누적
    double         SwapAccum;           // 스왑 누적
    double         CommissionPaid;      // 수수료 누적
@@ -298,13 +306,14 @@ public:
       return true;
    }
 
-   //--- 신규 진입 신호 체크 (Phase 8g G2 로직)
+   //--- 신규 진입 신호 체크 (Phase 8h: 복합 레짐 필터)
    void CheckEntrySignals(const datetime cur_time)
    {
-      // 현재 봉 인덱스 1 (최근 확정 봉)
-      int i = 0; // m_adx_buf[0]이 최근 확정 봉
+      // 현재 봉 인덱스 0 (최근 확정 봉, m_adx_buf[0])
+      int i = 0;
 
       double adx = m_adx_buf[i];
+      double adx_prev = (ArraySize(m_adx_buf) > 1) ? m_adx_buf[1] : adx; // 이전 봉 ADX
       double atr = m_atr_buf[i];
       double close = iClose(m_cfg.Symbol, m_cfg.Timeframe, 1);
       double high = iHigh(m_cfg.Symbol, m_cfg.Timeframe, 1);
@@ -312,9 +321,17 @@ public:
 
       if(adx <= 0 || atr <= 0) return;
 
-      bool is_trend = (adx >= m_cfg.AdxThreshold);
+      // Phase 8h: ATR 필터 (너무 조용한/변동성 큰 장 회피)
+      if(atr < m_cfg.AtrMin || atr > m_cfg.AtrMax) return;
 
-      //--- 추세 레짐: 브레이크아웃 20봉
+      // Phase 8h: ADX 지속성 필터 (이전 봉 ADX도 임계값 이상)
+      if(adx_prev < m_cfg.AdxPersistence) return;
+
+      // 레짐 분류: ADX >= 30 추세, ADX < 20 횡보 (20-30은 노트레이드 존)
+      bool is_trend = (adx >= m_cfg.AdxThreshold);
+      bool is_range = (adx < m_cfg.RangeAdxMax);
+
+      //--- 추세 레짐: 브레이크아웃 100봉 (Phase 8h)
       if(is_trend)
       {
          double brk_hi = HighestHigh(m_cfg.TrendLookback);
@@ -329,10 +346,11 @@ public:
             OpenPosition(sig, close, atr, "TREND", StringFormat("bo%d", m_cfg.TrendLookback), cur_time);
          }
       }
-      //--- 횡보 레짐: BB + RSI 평균회귀
-      else
+      //--- 횡보 레짐: BB + RSI 평균회귀 (Phase 8h 검증 결과 비수익으로 비활성화)
+      // 주석 해제하여 활성화 가능 (단, 검증 결과 범위장에서 지속적 손실 발생)
+      else if(is_range && false) // 의도적으로 비활성화: false 조건
       {
-         // Phase 8g 필터: ADX <= 20 (강한 횡보만)
+         // Phase 8h 필터: ADX <= 20 (강한 횡보만)
          if(adx > m_cfg.RangeAdxMax) return;
 
          double bb_upper = m_bb_upper[i];
@@ -340,7 +358,7 @@ public:
          double bb_mid = m_bb_middle[i];
          double rsi = m_rsi_buf[i];
 
-         // BB 폭 필터: (Upper - Lower) / close >= 0.5%
+         // BB 폭 필터: (Upper - Lower) / close >= 0.2% (Phase 8h: 0.002)
          double bb_width = (bb_upper - bb_lower) / close;
          if(bb_width < m_cfg.RangeBbWidthMinPct) return;
 
@@ -353,9 +371,10 @@ public:
             OpenPosition(sig, close, atr, "RANGE", StringFormat("bb_rsi%d", m_cfg.RangeBbPeriod), cur_time);
          }
       }
+      // ADX 20-30 구간: 노트레이드 존 (추세도 횡보도 아님)
    }
 
-   //--- 포지션 진입 (시뮬)
+   //--- 포지션 진입 (시뮬) - Phase 8h: 듀얼 TP 설정
    void OpenPosition(int dir, double entry_price, double atr, const string regime, const string tag, datetime entry_time)
    {
       // 포지션 수 제한
@@ -377,7 +396,7 @@ public:
 
       // 마진 체크
       double margin_req = GetMarginRequired(lots, entry_price);
-      double free_margin = AccountInfoDouble(ACCOUNT_MARGIN_FREE); // deprecated 수정
+      double free_margin = AccountInfoDouble(ACCOUNT_MARGIN_FREE);
       if(margin_req > free_margin * 0.9) // 90% 안전 마진
       {
          if(m_logger != NULL)
@@ -391,6 +410,21 @@ public:
       double commission = lots * m_cfg.CommissionPerLot;
       double slippage_cost = lots * m_cfg.SlippagePoints * GetTickValue();
 
+      // TP 가격 계산 (Phase 8h: 듀얼 TP)
+      double tp1_dist = 0, tp2_dist = 0;
+      if(regime == "TREND")
+      {
+         tp1_dist = atr * m_cfg.TrendTp1RMult;
+         tp2_dist = atr * m_cfg.TrendTp2RMult;
+      }
+      else
+      {
+         tp1_dist = atr * m_cfg.RangeAtrStopMult * 2.5; // R=2.5 for range (fallback)
+         tp2_dist = tp1_dist;
+      }
+      double tp1_price = entry_price + dir * tp1_dist;
+      double tp2_price = entry_price + dir * tp2_dist;
+
       // 가상 포지션 생성
       SPosition pos;
       pos.Ticket = m_next_ticket++;
@@ -398,11 +432,14 @@ public:
       pos.Volume = lots;
       pos.EntryPrice = entry_price;
       pos.StopLoss = stop_price;
+      pos.Tp1Price = tp1_price;
+      pos.Tp2Price = tp2_price;
       pos.EntryTime = entry_time;
       pos.EntryBarIndex = m_bars_processed;
       pos.HighestPrice = entry_price;
       pos.LowestPrice = entry_price;
-      pos.PartialTaken = false;
+      pos.Tp1Taken = false;
+      pos.Tp2Taken = false;
       pos.RealizedPnl = -commission - slippage_cost; // 진입 비용 선반영
       pos.SwapAccum = 0;
       pos.CommissionPaid = commission;
@@ -419,13 +456,13 @@ public:
       // 로그
       if(m_logger != NULL)
          m_logger.LogEvent(EVT_SIGNAL, m_cfg.Symbol, m_cfg.Magic, pos.Ticket, dir, entry_price, lots,
-                        stop_price, 0, pos.RealizedPnl, 0, commission,
+                        stop_price, tp1_price, pos.RealizedPnl, 0, commission,
                         equity, AccountInfoDouble(ACCOUNT_BALANCE),
                         AccountInfoDouble(ACCOUNT_MARGIN), free_margin,
-                        StringFormat("%s entry %s lots=%.2f atr=%.5f", regime, tag, lots, atr));
+                        StringFormat("%s entry %s lots=%.2f atr=%.5f TP1=%.5f TP2=%.5f SL=%.5f", regime, tag, lots, atr, tp1_price, tp2_price, stop_price));
    }
 
-   //--- 포지션 관리 (스탑/TP/트레일/최대보유/강제청산)
+   //--- 포지션 관리 (스탑/TP/트레일/최대보유/강제청산) - Phase 8h: 듀얼 TP, 트레일링 업데이트
    void ManagePositions(const datetime cur_time)
    {
       double bid = SymbolInfoDouble(m_cfg.Symbol, SYMBOL_BID);
@@ -434,7 +471,7 @@ public:
 
       for(int i = ArraySize(m_positions) - 1; i >= 0; i--)
       {
-         SPosition pos = m_positions[i]; // 복사본 사용 (참조 대신)
+         SPosition pos = m_positions[i]; // 복사본 사용
 
          // 현재가 (방향별)
          double cur_price = (pos.Direction > 0) ? bid : ask;
@@ -488,8 +525,42 @@ public:
             }
          }
 
-         // 2. 트레일링 (추세 레짐만)
-         if(pos.Regime == "TREND" && !pos.PartialTaken)
+         // 2. TP1 체크 (Phase 8h: 듀얼 TP - TP1 = 1.0ATR 50%)
+         if(!pos.Tp1Taken)
+         {
+            bool tp1_hit = false;
+            if(pos.Direction > 0 && cur_price >= pos.Tp1Price) tp1_hit = true;
+            else if(pos.Direction < 0 && cur_price <= pos.Tp1Price) tp1_hit = true;
+
+            if(tp1_hit)
+            {
+               double tp1_lots = NormalizeDouble(pos.Volume * m_cfg.TrendTp1Ratio, 2);
+               ClosePartialPosition(i, tp1_lots, pos.Tp1Price, "TP1");
+               m_positions[i].Tp1Taken = true;
+               m_positions[i].Volume -= tp1_lots; // 잔여 수량 업데이트
+
+               // TP1 후: 스탑을 진입가로 이동 (BE) + 트레일링 시작
+               m_positions[i].StopLoss = pos.EntryPrice;
+            }
+         }
+
+         // 3. TP2 체크 (Phase 8h: TP2 = 3.0ATR 50%)
+         if(pos.Tp1Taken && !pos.Tp2Taken)
+         {
+            bool tp2_hit = false;
+            if(pos.Direction > 0 && cur_price >= pos.Tp2Price) tp2_hit = true;
+            else if(pos.Direction < 0 && cur_price <= pos.Tp2Price) tp2_hit = true;
+
+            if(tp2_hit)
+            {
+               // 잔여 전체 청산 (TP2 = 50% of original = remaining 50%)
+               ClosePosition(i, pos.Tp2Price, "TP2");
+               continue;
+            }
+         }
+
+         // 4. 트레일링 (추세 레짐만, TP1 이후에만 활성화 - Phase 8h)
+         if(pos.Regime == "TREND" && pos.Tp1Taken)
          {
             double trail_dist = atr * m_cfg.TrendTrailingMult;
             double new_stop = 0;
@@ -499,7 +570,7 @@ public:
                new_stop = pos.HighestPrice - trail_dist;
                if(new_stop > pos.StopLoss)
                {
-                  m_positions[i].StopLoss = new_stop; // 원본 배열 업데이트
+                  m_positions[i].StopLoss = new_stop;
                   if(m_logger != NULL)
                      m_logger.Debug("Trailing stop updated", StringFormat("ticket=%lld new_sl=%.5f", pos.Ticket, new_stop));
                }
@@ -509,42 +580,21 @@ public:
                new_stop = pos.LowestPrice + trail_dist;
                if(new_stop < pos.StopLoss)
                {
-                  m_positions[i].StopLoss = new_stop; // 원본 배열 업데이트
+                  m_positions[i].StopLoss = new_stop;
                   if(m_logger != NULL)
                      m_logger.Debug("Trailing stop updated", StringFormat("ticket=%lld new_sl=%.5f", pos.Ticket, new_stop));
                }
             }
          }
 
-         // 3. 부분익절 (추세 레짐만, R=1.8× 40%)
-         if(pos.Regime == "TREND" && !pos.PartialTaken)
-         {
-            double entry_to_cur = (cur_price - pos.EntryPrice) * pos.Direction;
-            double risk_per_lot = (pos.EntryPrice - pos.StopLoss) * pos.Direction;
-            if(risk_per_lot > 0)
-            {
-               double r_multiple = entry_to_cur / risk_per_lot;
-               if(r_multiple >= m_cfg.TrendTpRMult)
-               {
-                  // 부분 청산 40%
-                  double partial_lots = NormalizeDouble(pos.Volume * m_cfg.TrendTpRatio, 2);
-                  ClosePartialPosition(i, partial_lots, cur_price, "PARTIAL_TP");
-                  m_positions[i].PartialTaken = true;
-                  // 스탑을 진입가로 이동 (BE)
-                  m_positions[i].StopLoss = pos.EntryPrice;
-               }
-            }
-         }
-
-         // 4. 최대 보유 봉 청산
+         // 5. 최대 보유 봉 청산
          if(bars_held >= max_hold)
          {
             ClosePosition(i, cur_price, "MAX_HOLD");
             continue;
          }
 
-         // 5. 강제 청산 조건 (MDD 정지 시 전체 청산은 안 함, 신규 진입만 차단 — 백테스트와 동일)
-         // Phase 9에서는 MDD 정지 시에도 기존 포지션 유지 (백테스트 엔진과 일치)
+         // 6. 강제 청산 조건 (MDD 정지 시 전체 청산은 안 함, 신규 진입만 차단)
       }
    }
 
