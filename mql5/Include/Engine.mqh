@@ -4,9 +4,18 @@
 #include "Logger.mqh"
 #include "ReelRules.mqh"
 
+enum ENUM_REEL_ENTRY_POLICY
+{
+   REEL_ENTRY_NEXT_BAR_MARKET = 0,  // A: 다음 봉 첫 시장가
+   REEL_ENTRY_TOUCH_LIMIT    = 1,  // B: 경계 재접촉 지정가
+   REEL_ENTRY_INTRABAR_BREAK = 2   // C: 봉중 돌파 주문
+};
+
 struct SConfig
 {
    ENUM_PAPER_PROFILE Profile;
+   ENUM_REEL_ENTRY_POLICY ReelEntryPolicy;
+   int    ReelLimitExpiryBars;
    bool UseWicks, AutoLot, UseSession;
    double GridATR, BasketDistance, BaseLot, ReferenceBalance;
    int Layers, SessionEnd, ServerUtcMinutes;
@@ -66,6 +75,17 @@ struct SPosition
    double MarginRemaining;
 };
 
+struct SPendingLimitOrder
+{
+   long   Ticket;
+   int    Direction;
+   double LimitPrice;
+   int    SignalBarIndex;
+   int    ExpiryBarIndex;
+   double UpperBoundary;
+   double LowerBoundary;
+};
+
 class CEngine
 {
 private:
@@ -76,6 +96,7 @@ private:
    double    m_center, m_spacing;
    double    m_exit_long, m_exit_short;
    SPosition m_positions[];
+   SPendingLimitOrder m_pending_limits[];
    long      m_next_ticket;
    int       m_handle_adx;
    int       m_handle_atr;
@@ -496,7 +517,23 @@ private:
       int direction=m_reel.Breakout(bar.high,bar.low,bar.close,upper,lower,m_cfg.UseWicks);
       if(direction!=0)
       {
-         if(ReelSessionOpen()) OpenPosition(direction,bar.close,direction>0 ? upper : lower);
+         if(ReelSessionOpen())
+         {
+            switch(m_cfg.ReelEntryPolicy)
+            {
+               case REEL_ENTRY_NEXT_BAR_MARKET:
+                  OpenPosition(direction,bar.close,direction>0 ? upper : lower);
+                  break;
+               case REEL_ENTRY_TOUCH_LIMIT:
+                  // Queue boundary touch limit order for execution on subsequent ticks
+                  QueueTouchLimitOrder(direction, direction>0 ? upper : lower, upper, lower);
+                  break;
+               case REEL_ENTRY_INTRABAR_BREAK:
+                  // Intrabar breakout - handled on tick in OnTick
+                  Log(EVT_SIGNAL, "reel_intrabar_queued", 0, direction, direction>0 ? upper : lower);
+                  break;
+            }
+         }
          return;
       }
       if(m_cfg.Profile!=REEL_GRID_REPLAY) return;
@@ -515,6 +552,152 @@ private:
       double entry=FillPrice(touch>0 ? m_tick.ask : m_tick.bid,touch);
       if(level<m_cfg.Layers && (level==0 || touch*(basket.last-entry)>=previous_spacing))
          OpenPosition(touch,bar.close,0,level);
+   }
+
+   void QueueTouchLimitOrder(const int direction, const double limit_price,
+                              const double upper_boundary, const double lower_boundary)
+   {
+      if(m_day_blocked || m_mdd_halted || m_log_failed || ArraySize(m_positions) >= m_cfg.MaxPositions)
+      {
+         Log(EVT_RISK_BLOCK, "entry_blocked", 0, direction);
+         return;
+      }
+      SPendingLimitOrder order;
+      order.Ticket = m_next_ticket++;
+      order.Direction = direction;
+      order.LimitPrice = PriceToTick(limit_price);
+      order.SignalBarIndex = m_bar_index;
+      order.ExpiryBarIndex = m_bar_index + m_cfg.ReelLimitExpiryBars;
+      order.UpperBoundary = upper_boundary;
+      order.LowerBoundary = lower_boundary;
+      int index = ArraySize(m_pending_limits);
+      if(ArrayResize(m_pending_limits, index + 1) != index + 1)
+      {
+         Log(EVT_ERROR, "pending_limit_allocation_failed", order.Ticket, direction);
+         return;
+      }
+      m_pending_limits[index] = order;
+      Log(EVT_SIGNAL, "reel_touch_limit_queued", order.Ticket, direction, limit_price);
+   }
+
+   void ProcessPendingLimits()
+   {
+      for(int i = ArraySize(m_pending_limits) - 1; i >= 0; i--)
+      {
+         SPendingLimitOrder order = m_pending_limits[i];
+         // Check expiry
+         if(m_bar_index >= order.ExpiryBarIndex)
+         {
+            Log(EVT_SIGNAL, "reel_touch_limit_expired", order.Ticket, order.Direction);
+            ArrayRemove(m_pending_limits, i, 1);
+            continue;
+         }
+         // Check if price touched the limit
+         bool triggered = false;
+         if(order.Direction > 0)
+         {
+            // Long: Ask <= LimitPrice (price came down to our buy limit)
+            if(m_tick.ask <= order.LimitPrice + m_tick_size) triggered = true;
+         }
+         else
+         {
+            // Short: Bid >= LimitPrice (price went up to our sell limit)
+            if(m_tick.bid >= order.LimitPrice - m_tick_size) triggered = true;
+         }
+         if(triggered)
+         {
+            // Execute the limit order
+            double entry_price = FillPrice(order.LimitPrice, order.Direction);
+            double stop_price, target_price;
+            double anchor = order.Direction > 0 ? order.LowerBoundary : order.UpperBoundary;
+            stop_price = PriceToTick(anchor - order.Direction * 0.8 * m_atr);
+            target_price = PriceToTick(anchor + order.Direction * m_atr);
+            
+            // Validate bracket
+            if(stop_price <= 0 || order.Direction * (ExitQuote(order.Direction) - stop_price) <= 0 ||
+               order.Direction * (target_price - entry_price) <= 0)
+            {
+               Log(EVT_RISK_BLOCK, "reel_gap_outside_bracket", order.Ticket, order.Direction);
+               ArrayRemove(m_pending_limits, i, 1);
+               continue;
+            }
+            
+            // Calculate volume (same as ReelEntry grid logic)
+            double base = m_cfg.BaseLot;
+            if(m_cfg.AutoLot)
+               base *= m_balance / (m_cfg.ReferenceBalance > 0 ? m_cfg.ReferenceBalance : 50000.0);
+            double requested = MathMax(m_lot_min, base) * ReelLotMultiplier(0);
+            requested = MathRound(requested / m_lot_step) * m_lot_step;
+            
+            // Check capacity
+            double capacity = m_lot_max;
+            if(m_lot_limit > 0)
+            {
+               double open_lots = 0;
+               for(int j = 0; j < ArraySize(m_positions); j++)
+                  if(m_positions[j].Direction == order.Direction)
+                     open_lots += m_positions[j].Volume;
+               capacity = MathMin(capacity, MathMax(0, m_lot_limit - open_lots));
+            }
+            double lots = LotFloor(MathMin(capacity, requested));
+            if(lots < m_lot_min)
+            {
+               Log(EVT_RISK_BLOCK, "below_minimum_volume", order.Ticket, order.Direction);
+               ArrayRemove(m_pending_limits, i, 1);
+               continue;
+            }
+            
+            // Check margin
+            double margin = 0;
+            if(!OrderCalcMargin(Side(order.Direction), m_cfg.Symbol, lots, entry_price, margin) || margin <= 0)
+            {
+               Log(EVT_ERROR, "margin_calculation_failed", order.Ticket, order.Direction);
+               ArrayRemove(m_pending_limits, i, 1);
+               continue;
+            }
+            margin *= MathMax(1.0, (double)m_account_leverage / m_cfg.Leverage);
+            double commission = lots * m_cfg.CommissionPerLot;
+            if(margin + commission > (m_equity - m_margin) * 0.9)
+            {
+               Log(EVT_RISK_BLOCK, "insufficient_virtual_margin", order.Ticket, order.Direction);
+               ArrayRemove(m_pending_limits, i, 1);
+               continue;
+            }
+            
+            // Create position
+            SPosition pos;
+            pos.Grid = false;
+            pos.Ticket = order.Ticket;
+            pos.Direction = order.Direction;
+            pos.Volume = lots;
+            pos.EntryPrice = entry_price;
+            pos.StopLoss = stop_price;
+            pos.Tp1Price = target_price;
+            pos.Tp2Price = 0;
+            pos.EntryBarIndex = m_bar_index;
+            pos.ExtremePrice = ExitQuote(order.Direction);
+            pos.Tp1Taken = false;
+            pos.SwapAccum = 0;
+            pos.CommissionRemaining = commission;
+            pos.MarginRemaining = margin;
+            
+            int pidx = ArraySize(m_positions);
+            if(ArrayResize(m_positions, pidx + 1) != pidx + 1)
+            {
+               Log(EVT_ERROR, "position_allocation_failed", order.Ticket, order.Direction);
+               ArrayRemove(m_pending_limits, i, 1);
+               continue;
+            }
+            m_positions[pidx] = pos;
+            m_balance -= commission;
+            m_equity -= commission;
+            m_margin += margin;
+            MarkEquity();
+            Log(EVT_FILL, "simulated_entry_touch_limit", order.Ticket, order.Direction, entry_price, lots, stop_price, target_price, 0, 0, commission, order.LimitPrice);
+            
+            ArrayRemove(m_pending_limits, i, 1);
+         }
+      }
    }
 
    void ManagePositions()
@@ -613,12 +796,14 @@ public:
 
    bool Init()
    {
-      if(m_cfg.Profile!=PHASE8H_TREND &&
+      if((m_cfg.Profile!=PHASE8H_TREND &&
          (m_cfg.BaseLot<=0 ||
           (m_cfg.Profile==REEL_GRID_REPLAY && (m_cfg.Layers<1 || m_cfg.Layers>14 ||
            m_cfg.GridATR<=0 || m_cfg.BasketDistance<=0)) ||
           (m_cfg.UseSession && ((m_cfg.SessionEnd!=23 && m_cfg.SessionEnd!=25) ||
-           MathAbs(m_cfg.ServerUtcMinutes)>14*60))))
+           MathAbs(m_cfg.ServerUtcMinutes)>14*60)))) ||
+         (m_cfg.ReelEntryPolicy < REEL_ENTRY_NEXT_BAR_MARKET || m_cfg.ReelEntryPolicy > REEL_ENTRY_INTRABAR_BREAK) ||
+         (m_cfg.ReelLimitExpiryBars < 1 || m_cfg.ReelLimitExpiryBars > 10))
          return false;
       if(m_cfg.Profile==REEL_GRID_REPLAY && !MQLInfoInteger(MQL_TESTER))
       {
@@ -740,6 +925,8 @@ public:
 
       // Manage active positions on each tick, even if entry data or risk limits block trading.
       ManagePositions();
+      if(m_cfg.Profile != PHASE8H_TREND)
+         ProcessPendingLimits();
       bool marked = MarkEquity();
       if(new_bar && marked)
          Log(EVT_DAILY, "bar_snapshot");

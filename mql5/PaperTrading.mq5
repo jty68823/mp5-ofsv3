@@ -19,6 +19,8 @@ input bool    InpDryRun       = true;            // DRY_RUN (항상 true)
 
 input group "=== Reel reconstruction ==="
 input ENUM_PAPER_PROFILE InpProfile = REEL_BREAKOUT;
+input ENUM_REEL_ENTRY_POLICY InpReelEntryPolicy = REEL_ENTRY_NEXT_BAR_MARKET; // 진입 정책: 0=다음봉 시장가, 1=경계 재접촉 지정가, 2=봉중 돌파
+input int    InpReelLimitExpiryBars = 1;   // 지정가 만료 (봉 수): 1/3/5
 input int    InpReelLookback = 20;          // Inferred
 input bool   InpReelUseWicks = false;       // Inferred comparison mode
 input double InpReelGridATR = 0.5;         // Inferred grid spacing
@@ -81,6 +83,8 @@ int OnInit()
    cfg.DryRun = InpDryRun;
    cfg.Profile = InpProfile;
    cfg.MaxPositions = InpProfile == REEL_GRID_REPLAY ? InpReelMaxPositions : InpMaxPositions;
+   cfg.ReelEntryPolicy = InpReelEntryPolicy;
+   cfg.ReelLimitExpiryBars = InpReelLimitExpiryBars;
    cfg.UseWicks = InpReelUseWicks;
    cfg.GridATR = InpReelGridATR;
    cfg.BasketDistance = InpReelBasketDistance;
