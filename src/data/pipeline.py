@@ -255,8 +255,9 @@ def load_broker_csv(path) -> tuple[dict, list[Candle]]:
                 header_seen = True
                 continue
             p = line.split(",")
+            timestamp = p[0].replace(".", "-", 2) if p[0][4:5] == "." else p[0]
             candles.append(Candle(
-                open_time=dt.datetime.strptime(p[0], "%Y.%m.%d %H:%M:%S"),
+                open_time=dt.datetime.strptime(timestamp, "%Y-%m-%d %H:%M:%S"),
                 open=float(p[1]), high=float(p[2]), low=float(p[3]), close=float(p[4]),
                 tick_volume=int(p[5]), avg_spread=float(p[6]),
             ))

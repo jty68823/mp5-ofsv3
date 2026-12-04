@@ -269,30 +269,19 @@ ofsv3-research/
 
 ## Current Issues (2026-12-03) - ACTIVE
 
-### 1. MT5 Backtest 0 Trades (RESOLVED - Parameter Relaxation)
-**Problem**: Phase 8h ultra-strict filters rejected ALL 2026 GOLD M15 bars
-- `InpAtrMax=25.0` → GOLD M15 ATR typically 15-40 pts (0.15-0.40 USD) → **FILTERED OUT**
-- `InpAdxPersistence=25.0` → Need prev ADX ≥ 25 → **TOO STRICT**
-- `InpAdxThresh=30.0` → Need current ADX ≥ 30
+### 1. MT5 Backtest 0 Trades (source corrected, terminal run pending)
 
-**Fix Applied** (PaperTrading.mq5):
-| Parameter | Phase 8h | **Relaxed** |
-|-----------|----------|-------------|
-| `InpAtrMax` | 25.0 | **50.0** |
-| `InpAdxPersistence` | 25.0 | **20.0** |
+The previous breakout range included the signal candle. Its close could never exceed
+that range's highest high or fall below its lowest low on valid OHLC. The engine now
+compares closed candle 1 to candle shifts 2…N+1 and reads the matching ADX and ATR
+buffers. The relaxed Phase 8h defaults are still a distinct profile from preregistered
+Phase 8g G2. MetaEditor compilation, the real-tick tester result and gate ④ evidence
+are pending. See the README for the actual terminal and log paths.
 
-**Status**: Compiled & copied to MT5 Experts. Need re-run backtest.
-
-### 2. Logger Path Issue (RESOLVED)
-**Problem**: `Logger: Failed to create log directory: Common\OFSV3\Logs\` error=5002
-**Root Cause**: MQL5 sandbox requires **relative paths** for `FolderCreate()`/`FileOpen()`
-**Fix** (Logger.mqh line 62-67):
-```cpp
-string log_dir = TerminalInfoString(TERMINAL_DATA_PATH) + "\\MQL5\\Files\\OFSV3\\Logs\\";
-string rel_log_dir = "OFSV3\\Logs\\";  // Relative to MQL5\Files
-FolderCreate("OFSV3");           // MQL5\Files\OFSV3
-FolderCreate("OFSV3\\Logs");     // MQL5\Files\OFSV3\Logs
-```
+### 2. Logger path
+The EA writes a unique UTF-8 run file under `OFSV3/Logs` within the terminal or
+tester agent's `MQL5/Files` sandbox. Use the reported file with the reporter's
+`--log-file` argument.
 
 ### 3. Symbol Mismatch (RESOLVED)
 **Problem**: XM Trading uses **"GOLD"**, not "XAUUSD.s"
@@ -303,7 +292,7 @@ FolderCreate("OFSV3\\Logs");     // MQL5\Files\OFSV3\Logs
 1. Right-click chart → Expert Advisors → PaperTrading → **Delete**
 2. Navigator → Expert Advisors → **PaperTrading** → Drag to GOLD M15 chart
 3. Verify: Symbol=GOLD, Timeframe=M15, DRY_RUN=true, Leverage=500, Magic=987654321
-4. **Check "Allow live trading"** → OK
+4. Check that the Journal names a new UTF-8 log and that its first records include the run configuration.
 
 ### 5. Python Monitor Running
 - `monitor_demo.py` running 30-min health checks

@@ -36,31 +36,19 @@ input double  InpAdxPersistence = 20.0;          // ADX 지속성 (완화: 20으
 input double  InpAtrMin        = 5.0;            // 최소 ATR (Phase 8h: 5)
 input double  InpAtrMax        = 50.0;           // 최대 ATR (완화: 50으로 상향, GOLD M15 ATR 종종 >25)
 
-input group "=== Trend Regime (ADX >= 30, ATR 5-25) - Phase 8h ==="
+input group "=== Trend Regime (Phase 8h relaxed) ==="
 input int     InpTrendLookback   = 100;          // 브레이크아웃 룩백 (Phase 8h: 100)
 input double  InpTrendAtrStop    = 1.5;          // ATR 스탑 배수 (Phase 8h: SL=1.5ATR)
 input double  InpTrendTrail      = 2.0;          // 트레일링 배수 (Phase 8h: Trail=2.0ATR)
 input double  InpTrendTp1R       = 1.0;          // TP1 R-배수 (Phase 8h: TP1=1.0ATR)
 input double  InpTrendTp1Ratio   = 0.5;          // TP1 청산 비율 (Phase 8h: 50%)
 input double  InpTrendTp2R       = 3.0;          // TP2 R-배수 (Phase 8h: TP2=3.0ATR)
-input double  InpTrendTp2Ratio   = 0.5;          // TP2 청산 비율 (Phase 8h: 50%)
 input int     InpTrendMaxHold    = 96;           // 최대 보유 봉 (Phase 8h: 96봉 = 24시간)
 
-input group "=== Range Regime (ADX < 20) - 현재 비활성화 ==="
-input int     InpRangeBbPeriod   = 20;           // BB 기간
-input double  InpRangeBbMult     = 2.0;          // BB 배수
-input int     InpRangeRsiPeriod  = 14;           // RSI 기간
-input double  InpRangeRsiOs      = 30.0;         // RSI 과매도
-input double  InpRangeRsiOb      = 70.0;         // RSI 과매수
-input double  InpRangeBbWidthMin = 0.002;        // BB 폭 최소 0.2%
-input double  InpRangeAdxMax     = 20.0;         // ADX 최대 20
-input double  InpRangeAtrStop    = 1.0;          // ATR 스탑 배수
-input int     InpRangeMaxHold    = 36;           // 최대 보유 봉
-
 input group "=== Cost Model ==="
-input double  InpSlippagePts   = 1.0;            // 슬리피지 포인트 (1 tick = 0.01)
-input double  InpCommission    = 5.0;            // 수수료 $/lot (Phase 8h: $5/lot)
-input int     InpSwapTripleDay = 2;              // 수요일=2
+input double  InpSlippagePts   = 1.0;            // 슬리피지 (SYMBOL_POINT 단위)
+input double  InpCommission    = 5.0;            // 계좌 통화 기준 왕복 수수료 / lot
+input int     InpSwapTripleDay = 3;              // 서버 수요일 (일요일=0)
 
 //--- 전역 엔진 인스턴스
 CEngine *g_engine = NULL;
@@ -101,21 +89,8 @@ int OnInit()
    cfg.TrendTp1RMult = InpTrendTp1R;
    cfg.TrendTp1Ratio = InpTrendTp1Ratio;
    cfg.TrendTp2RMult = InpTrendTp2R;
-   cfg.TrendTp2Ratio = InpTrendTp2Ratio;
    cfg.TrendMaxHoldBars = InpTrendMaxHold;
 
-   // Range Regime (현재 비활성화)
-   cfg.RangeBbPeriod = InpRangeBbPeriod;
-   cfg.RangeBbMult = InpRangeBbMult;
-   cfg.RangeRsiPeriod = InpRangeRsiPeriod;
-   cfg.RangeRsiOversold = InpRangeRsiOs;
-   cfg.RangeRsiOverbought = InpRangeRsiOb;
-   cfg.RangeBbWidthMinPct = InpRangeBbWidthMin;
-   cfg.RangeAdxMax = InpRangeAdxMax;
-   cfg.RangeAtrStopMult = InpRangeAtrStop;
-   cfg.RangeMaxHoldBars = InpRangeMaxHold;
-
-   cfg.SpreadPoints = 0; // 실시간 측정
    cfg.SlippagePoints = InpSlippagePts;
    cfg.CommissionPerLot = InpCommission;
    cfg.SwapTripleWeekday = InpSwapTripleDay;
@@ -142,8 +117,8 @@ int OnInit()
       return INIT_FAILED;
    }
 
-   Print("Phase 9 Paper Trading initialized (Phase 8h): ", cfg.Symbol, " M15, Magic=", cfg.Magic, " DRY_RUN=", cfg.DryRun);
-   Print("Phase 8h params: ADX>=", cfg.AdxThreshold, ", ATR ", cfg.AtrMin, "-", cfg.AtrMax, ", TP1=", cfg.TrendTp1RMult, "ATR(", (int)(cfg.TrendTp1Ratio*100), "%), TP2=", cfg.TrendTp2RMult, "ATR(", (int)(cfg.TrendTp2Ratio*100), "%), SL=", cfg.TrendAtrStopMult, "ATR, Trail=", cfg.TrendTrailingMult, "ATR");
+   Print("Phase 9 Paper Trading initialized (Phase 8h): ", cfg.Symbol, " ", EnumToString(cfg.Timeframe), ", Magic=", cfg.Magic, " DRY_RUN=", cfg.DryRun);
+   Print("Phase 8h params: ADX>=", cfg.AdxThreshold, ", ATR ", cfg.AtrMin, "-", cfg.AtrMax, ", TP1=", cfg.TrendTp1RMult, "ATR(", (int)(cfg.TrendTp1Ratio*100), "%), TP2=", cfg.TrendTp2RMult, "ATR (remaining), SL=", cfg.TrendAtrStopMult, "ATR, Trail=", cfg.TrendTrailingMult, "ATR");
    return INIT_SUCCEEDED;
 }
 
@@ -168,17 +143,5 @@ void OnTick()
    if(g_engine != NULL)
    {
       g_engine.OnTick();
-   }
-}
-
-//+------------------------------------------------------------------+
-//| Timer function (optional - for periodic logging)                 |
-//+------------------------------------------------------------------+
-void OnTimer()
-{
-   // 주기적 계좌 스냅샷 (예: 1시간마다)
-   if(g_engine != NULL)
-   {
-      g_engine.OnTick(); // OnTick과 동일 로직 수행
    }
 }
