@@ -50,7 +50,7 @@ Instagram `@huga_rux`가 소개한 XAUUSD 자동매매 시스템 `OFSV3`를, 공
 | Aurum-Lux 조사 | **완료** — `aurum-lux.net`(@huga_rux) 크롤링 → `research/aurum_lux_intelligence.md` 작성. 핵심 발견: OFS v2는 **M5 타임프레임**, **Auction Theory/Volume×Price Action**, **Doo Prime 0.1 pips**, **BB(20,2.0) 렌지 필터**, **스프레드 적응형 진입**, **Auto-SL**, **JST 08:00~03:00 운용**, **뉴스 30분 회피**, **센트 계좌 최적화**. 우리 Phase 8g G2(M15, 복합 레짐, PF 1.25)와 패러다임·환경 상이. BB 20/2.0 파라미터 일치 확인. `config/research.yaml`에 `aurum_lux_reference` 섹션 추가, `strategy_hypotheses.md`에 H-14 기록. |
 | Instagram Reels 분석 | **완료** — @huga_rux 릴스 12개 전수 분석 → `research/instagram_reels_intelligence.md` 작성. 핵심 발견: **4대 필터 아키텍처**(Max Loscap, SessionFilter, Volume Searcher, Volatility Filter), **다중 기간 볼륨 분석**(1월/2주/1주/2일/1일/4시간), **VWAP 컨플루언스**, **세션별 파라미터**(아시아/런던/뉴욕), **VAH/VAL 타겟팅**, **피보나치형 랏 멀티플라이어**(1,2,3,5,8), **70% 증거금 캡**, **필터 불일치=보수적 진입 차단**, **사전 주문 판단 파이프라인** 개선. BB(20,2.0) 파라미터 일치 재확인. `strategy_hypotheses.md`에 H-15 기록. |
 | Reels 화살표/주문 분석 | **프레임 추출 완료(54장)** — 12개 릴스 비디오에서 차트 프레임 54장 추출(`~/.gstack/browse-reports/2026-11-29-reels-detailed/`). "화살표=주문" 원칙하에 상세 분석 프레임워크 작성(`research/reels_detailed_order_analysis.md`). 화살표 분류체계(▼숏/▲롱/◆부분익절/■청산/●난핀/★VAH/VAL/✕필터차단) 정의. 다음: 각 프레임 육안 검수로 주문 DB 구축. |
-| Phase 9 Paper Trading | **가상 체결 엔진 수정, MT5 검증 대기** — 현재 EA는 완화된 Phase 8h 추세 프로필이다. 사전등록한 G2와 규칙이 다르므로 게이트 ④는 미확정이다. 아래 MT5 실행 절차 참조. |
+| Phase 9 Paper Trading | **가상 체결 엔진 수정, MT5 검증 대기** — 기본 EA는 릴 돌파 재현 프로필이며, 완화된 Phase 8h와 테스터 전용 그리드 재생을 선택할 수 있다. 사전등록한 G2와 규칙이 다르므로 게이트 ④는 미확정이다. 아래 MT5 실행 절차 참조. |
 | MT5 환경 | 설치됨 (terminal64/MetaEditor64/metatester64) + 데모 로그인 완료. E-026: XM 데모에 `XAUUSDm` 없음(금=GOLD) → 'XAUUSDm=XM 접미사' 후보 기각 — OFSV3 캡처는 다른 브로커/계좌 가능성 |
 | Python | 3.14.6 |
 
@@ -66,6 +66,10 @@ python scripts/run_claim_audit.py
 
 ## MT5 가상 거래 실행
 
+기본값은 영상 코드 기반 `REEL_BREAKOUT`이다. 기존 설정 파일로 이전 실험을 반복할 때는
+`InpProfile=PHASE8H_TREND`를 선택한다. 바스켓까지 대조할 때는 Strategy Tester에서
+`mql5/Presets/ReelGridReplay.set`을 불러온다. [재현 규칙과 미확정값](research/reel_reconstruction.md)
+
 1. MT5 데이터 폴더의 `MQL5/Experts/OFSv3/`에 `mql5/PaperTrading.mq5`와
    `mql5/Include/` 폴더를 복사한다. MetaEditor에서 EA를 컴파일한다.
 2. Strategy Tester에서 실제 브로커 심볼(예: XM의 GOLD)과 입력 `InpSymbol`을 맞춘다.
@@ -80,7 +84,7 @@ python scripts/paper_trading_reporter.py --log-file path/to/paper_GOLD_run.csv -
 
 확정봉 종가를 그 이전 N봉의 고저 범위와 비교한다. 현재 봉 첫 틱이 평가 시점이고
 EA를 장중에 붙였으면 다음 봉부터 평가한다. 활성 가상 포지션의 보호 주문은 각 틱의
-Bid/Ask로 판단한다. 최소 로트를 유지할 수 없으면 TP1 분할을 건너뛰고 TP2에서 잔량을
+Bid/Ask로 판단한다. Phase 8h 프로필에서 최소 로트를 유지할 수 없으면 TP1 분할을 건너뛰고 TP2에서 잔량을
 청산한다. 모델은 계좌 통화 기준 초기 자본·왕복 수수료와 서버 자정의 평일 points 스왑을
 사용한다. 수요일 3배가 기본이며 계좌·심볼의 실제 비용과 별도로 대조해야 한다.
 전략의 상태와 티켓은 실행 단위로 관리된다. 재시작하면 새 가상 계좌와 새 CSV가 시작된다.
@@ -96,7 +100,7 @@ Bid/Ask로 판단한다. 최소 로트를 유지할 수 없으면 TP1 분할을 
 - `src/signals/`, `src/risk/`, `src/execution/`, `src/backtest/` — 각 1모듈 (Phase 5)
 - `src/analytics/` — performance + metrics 1패키지 (Phase 2~)
 - `config/research.yaml` — 전략·리스크·실행 설정 단일 YAML
-- `mql5/Include/` — Engine.mqh + Logger.mqh 2개 (Phase 7, 게이트 후)
+- `mql5/Include/` — 가상 체결 엔진, 영상 규칙, CSV 기록
 - `pine/` — Overlay + Strategy 2개 (Phase 6, 게이트 후)
 
 ## 통과 판정 (설계 Success Criteria ①~⑤ — 단일 하드 게이트)

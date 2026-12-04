@@ -17,6 +17,21 @@ input ENUM_TIMEFRAMES InpTimeframe = PERIOD_M15; // 타임프레임
 input int     InpMagic        = 987654321;       // 매직 넘버
 input bool    InpDryRun       = true;            // DRY_RUN (항상 true)
 
+input group "=== Reel reconstruction ==="
+input ENUM_PAPER_PROFILE InpProfile = REEL_BREAKOUT;
+input int    InpReelLookback = 20;          // Inferred
+input bool   InpReelUseWicks = false;       // Inferred comparison mode
+input double InpReelGridATR = 0.5;         // Inferred grid spacing
+input double InpReelBasketDistance = 1.17;  // XAU price units
+input int    InpReelLayers = 8;             // Per side, grid tickets only
+input int    InpReelMaxPositions = 16;      // Across both sides and breakout tickets
+input double InpReelBaseLot = 0.01;
+input bool   InpReelAutoLot = true;
+input double InpReelReferenceBalance = 50000;
+input bool   InpReelUseSession = false;
+input int    InpReelSessionEndJST = 23;     // 09:00-23:00 or 09:00-25:00
+input int    InpServerUtcMinutes = 0;       // Broker offset during tested period
+
 input group "=== Risk & Sizing (Phase 8h) ==="
 input double  InpRiskPct      = 0.25;            // 거래당 위험 %
 input bool    InpCompounding  = true;            // 복리
@@ -64,7 +79,18 @@ int OnInit()
    cfg.Timeframe = InpTimeframe;
    cfg.Magic = InpMagic;
    cfg.DryRun = InpDryRun;
-   cfg.MaxPositions = InpMaxPositions;
+   cfg.Profile = InpProfile;
+   cfg.MaxPositions = InpProfile == REEL_GRID_REPLAY ? InpReelMaxPositions : InpMaxPositions;
+   cfg.UseWicks = InpReelUseWicks;
+   cfg.GridATR = InpReelGridATR;
+   cfg.BasketDistance = InpReelBasketDistance;
+   cfg.Layers = InpReelLayers;
+   cfg.BaseLot = InpReelBaseLot;
+   cfg.AutoLot = InpReelAutoLot;
+   cfg.ReferenceBalance = InpReelReferenceBalance;
+   cfg.UseSession = InpReelUseSession;
+   cfg.SessionEnd = InpReelSessionEndJST;
+   cfg.ServerUtcMinutes = InpServerUtcMinutes;
    cfg.RiskPerTradePct = InpRiskPct;
    cfg.Compounding = InpCompounding;
    cfg.InitialBalance = InpInitBalance;
@@ -83,7 +109,7 @@ int OnInit()
    cfg.AtrMax = InpAtrMax;
 
    // Trend Regime - Phase 8h
-   cfg.TrendLookback = InpTrendLookback;
+   cfg.TrendLookback = InpProfile == PHASE8H_TREND ? InpTrendLookback : InpReelLookback;
    cfg.TrendAtrStopMult = InpTrendAtrStop;
    cfg.TrendTrailingMult = InpTrendTrail;
    cfg.TrendTp1RMult = InpTrendTp1R;
@@ -117,8 +143,9 @@ int OnInit()
       return INIT_FAILED;
    }
 
-   Print("Phase 9 Paper Trading initialized (Phase 8h): ", cfg.Symbol, " ", EnumToString(cfg.Timeframe), ", Magic=", cfg.Magic, " DRY_RUN=", cfg.DryRun);
-   Print("Phase 8h params: ADX>=", cfg.AdxThreshold, ", ATR ", cfg.AtrMin, "-", cfg.AtrMax, ", TP1=", cfg.TrendTp1RMult, "ATR(", (int)(cfg.TrendTp1Ratio*100), "%), TP2=", cfg.TrendTp2RMult, "ATR (remaining), SL=", cfg.TrendAtrStopMult, "ATR, Trail=", cfg.TrendTrailingMult, "ATR");
+   Print("Paper profile ", EnumToString(InpProfile), " initialized: ", cfg.Symbol, " ", EnumToString(cfg.Timeframe), ", Magic=", cfg.Magic, " DRY_RUN=", cfg.DryRun);
+   if(InpProfile == PHASE8H_TREND)
+      Print("Phase 8h params: ADX>=", cfg.AdxThreshold, ", ATR ", cfg.AtrMin, "-", cfg.AtrMax, ", TP1=", cfg.TrendTp1RMult, "ATR(", (int)(cfg.TrendTp1Ratio*100), "%), TP2=", cfg.TrendTp2RMult, "ATR (remaining), SL=", cfg.TrendAtrStopMult, "ATR, Trail=", cfg.TrendTrailingMult, "ATR");
    return INIT_SUCCEEDED;
 }
 

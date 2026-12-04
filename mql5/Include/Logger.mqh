@@ -11,13 +11,15 @@ enum EVENT_TYPE
    EVT_DAILY,
    EVT_RISK_BLOCK,
    EVT_ERROR,
-   EVT_END
+   EVT_END,
+   EVT_REEL_STATE
 };
 
 class CLogger
 {
 private:
    int m_file;
+   string m_profile;
 
 public:
    CLogger() { m_file = INVALID_HANDLE; }
@@ -28,8 +30,9 @@ public:
          FileClose(m_file);
    }
 
-   bool Init(const string symbol, const int magic)
+   bool Init(const string symbol, const int magic, const string profile)
    {
+      m_profile = profile;
       string stamp = TimeToString(TimeLocal(), TIME_DATE | TIME_MINUTES | TIME_SECONDS);
       StringReplace(stamp, ".", "");
       StringReplace(stamp, ":", "");
@@ -65,7 +68,7 @@ public:
                                direction > 0 ? "BUY" : (direction < 0 ? "SELL" : "FLAT"),
                                price, volume, sl, tp, gross, swap, commission, equity,
                                balance, margin, equity - margin, quote, spread,
-                               "phase8h_relaxed_trend", AccountInfoString(ACCOUNT_CURRENCY),
+                               m_profile, AccountInfoString(ACCOUNT_CURRENCY),
                                MQLInfoInteger(MQL_TESTER) ? "tester" : "paper", comment);
       if(written == 0)
       {

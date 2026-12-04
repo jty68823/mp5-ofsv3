@@ -2,9 +2,14 @@
 #define OFSV3_PAPER_ENGINE
 
 #include "Logger.mqh"
+#include "ReelRules.mqh"
 
 struct SConfig
 {
+   ENUM_PAPER_PROFILE Profile;
+   bool UseWicks, AutoLot, UseSession;
+   double GridATR, BasketDistance, BaseLot, ReferenceBalance;
+   int Layers, SessionEnd, ServerUtcMinutes;
    //--- 공통
    string         Symbol;              // 심볼 (GOLD/XAUUSD.s)
    ENUM_TIMEFRAMES Timeframe;          // 타임프레임 (PERIOD_M15)
@@ -45,6 +50,7 @@ struct SConfig
 
 struct SPosition
 {
+   bool   Grid;
    long   Ticket;
    int    Direction;
    double Volume;
@@ -65,6 +71,10 @@ class CEngine
 private:
    SConfig   m_cfg;
    CLogger   m_logger;
+   CReelIndicators m_reel;
+   datetime  m_indicator_time;
+   double    m_center, m_spacing;
+   double    m_exit_long, m_exit_short;
    SPosition m_positions[];
    long      m_next_ticket;
    int       m_handle_adx;
@@ -213,6 +223,34 @@ private:
       m_day = day;
    }
 
+   // Apply missed bars to indicator state, but never emit historical orders.
+   bool UpdateReelIndicators(const datetime closed_time)
+   {
+      if(m_indicator_time == closed_time) return m_reel.Ready();
+      int available = Bars(m_cfg.Symbol, m_cfg.Timeframe) - 1;
+      int limit = (int)TerminalInfoInteger(TERMINAL_MAXBARS) - 1;
+      int count = (int)MathMin(available, limit);
+      bool reseed = true;
+      if(m_indicator_time > 0)
+      {
+         int shift = iBarShift(m_cfg.Symbol, m_cfg.Timeframe, m_indicator_time, true);
+         if(shift >= 2 && shift <= count + 1)
+         {
+            count = shift - 1;
+            reseed = false;
+         }
+      }
+      MqlRates history[];
+      if(count < 1 || CopyRates(m_cfg.Symbol, m_cfg.Timeframe, 1, count, history) != count ||
+         history[count-1].time != closed_time)
+         return false;
+      if(reseed) m_reel.Reset();
+      for(int i=0;i<count;i++)
+         m_reel.Update(history[i].high,history[i].low,history[i].close);
+      m_indicator_time=closed_time;
+      return m_reel.Ready();
+   }
+
    bool ReadEntryInputs(MqlRates &closed, double &upper, double &lower,
                         double &adx, double &adx_prev, double &atr)
    {
@@ -220,13 +258,6 @@ private:
       MqlRates rates[];
       ArraySetAsSeries(rates, true);
       if(CopyRates(m_cfg.Symbol, m_cfg.Timeframe, 1, count, rates) != count)
-         return false;
-
-      double adx_values[];
-      ArraySetAsSeries(adx_values, true);
-      double atr_value[1];
-      if(CopyBuffer(m_handle_adx, 0, 1, 2, adx_values) != 2 ||
-         CopyBuffer(m_handle_atr, 0, 1, 1, atr_value) != 1)
          return false;
 
       closed = rates[0];
@@ -238,6 +269,20 @@ private:
          upper = MathMax(upper, rates[i].high);
          lower = MathMin(lower, rates[i].low);
       }
+      if(m_cfg.Profile!=PHASE8H_TREND)
+      {
+         if(!UpdateReelIndicators(closed.time)) return false;
+         atr=m_reel.atr;
+         adx=m_reel.adx;
+         return true;
+      }
+      double adx_values[];
+      ArraySetAsSeries(adx_values, true);
+      double atr_value[1];
+      if(CopyBuffer(m_handle_adx, 0, 1, 2, adx_values) != 2 ||
+         CopyBuffer(m_handle_atr, 0, 1, 1, atr_value) != 1)
+         return false;
+
       adx = adx_values[0];
       adx_prev = adx_values[1];
       atr = atr_value[0];
@@ -246,11 +291,17 @@ private:
              adx_prev != EMPTY_VALUE && atr != EMPTY_VALUE && atr > 0;
    }
 
-   void OpenPosition(const int direction, const double signal_price)
+   void OpenPosition(const int direction, const double signal_price,
+                     const double boundary=0, const int grid_level=-1)
    {
       long ticket = m_next_ticket++;
       double quote = direction > 0 ? m_tick.ask : m_tick.bid;
-      Log(EVT_SIGNAL, "breakout_close", ticket, direction, signal_price);
+      bool grid = grid_level >= 0;
+      bool reel = m_cfg.Profile != PHASE8H_TREND;
+      string cause = "breakout_close";
+      if(reel) cause = grid ? StringFormat("grid_level_%d",grid_level+1) : (direction>0 ? "BO_L" : "BO_S");
+      double level_price = reel && !grid ? PriceToTick(boundary) : signal_price;
+      Log(EVT_SIGNAL, cause, ticket, direction, level_price);
       if(m_day_blocked || m_mdd_halted || m_log_failed || ArraySize(m_positions) >= m_cfg.MaxPositions)
       {
          Log(EVT_RISK_BLOCK, "entry_blocked", ticket, direction);
@@ -258,19 +309,43 @@ private:
       }
 
       double entry = FillPrice(quote, direction);
-      double stop = PriceToTick(entry - direction * m_atr * m_cfg.TrendAtrStopMult);
-      double loss_at_stop = 0;
-      double stop_fill = FillPrice(stop, -direction);
-      if(stop <= 0 || direction * (entry - stop) <= 0 ||
-         !OrderCalcProfit(Side(direction), m_cfg.Symbol, 1.0, entry, stop_fill, loss_at_stop) ||
-         loss_at_stop >= 0)
+      double stop=0, target=0, requested=0;
+      if(reel)
       {
-         Log(EVT_ERROR, "stop_profit_calculation_failed", ticket, direction);
-         return;
+         if(!grid)
+         {
+            double anchor=PriceToTick(boundary);
+            stop=PriceToTick(anchor-direction*0.8*m_atr);
+            target=PriceToTick(anchor+direction*m_atr);
+            // A next-tick market fill outside the bracket has no defined video execution.
+            if(stop<=0 || direction*(ExitQuote(direction)-stop)<=0 ||
+               direction*(target-entry)<=0)
+            {
+               Log(EVT_RISK_BLOCK,"reel_gap_outside_bracket",ticket,direction);
+               return;
+            }
+         }
+         double base=m_cfg.BaseLot;
+         if(m_cfg.AutoLot)
+            base*=m_balance/(m_cfg.ReferenceBalance>0 ? m_cfg.ReferenceBalance : 50000.0);
+         requested=MathMax(m_lot_min,base)*ReelLotMultiplier(grid ? grid_level : 0);
+         requested=MathRound(requested/m_lot_step)*m_lot_step;
       }
-
-      double sizing_equity = m_cfg.Compounding ? m_equity : m_cfg.InitialBalance;
-      double risk_cash = MathMin(sizing_equity, m_equity) * m_cfg.RiskPerTradePct / 100.0;
+      else
+      {
+         stop=PriceToTick(entry-direction*m_atr*m_cfg.TrendAtrStopMult);
+         double loss_at_stop=0;
+         if(stop<=0 || direction*(entry-stop)<=0 ||
+            !OrderCalcProfit(Side(direction),m_cfg.Symbol,1.0,entry,FillPrice(stop,-direction),loss_at_stop) ||
+            loss_at_stop>=0)
+         {
+            Log(EVT_ERROR,"stop_profit_calculation_failed",ticket,direction);
+            return;
+         }
+         double sizing_equity=m_cfg.Compounding ? m_equity : m_cfg.InitialBalance;
+         double risk_cash=MathMin(sizing_equity,m_equity)*m_cfg.RiskPerTradePct/100.0;
+         requested=risk_cash/(-loss_at_stop+m_cfg.CommissionPerLot);
+      }
       double capacity = m_lot_max;
       if(m_lot_limit > 0)
       {
@@ -280,7 +355,7 @@ private:
                open_lots += m_positions[i].Volume;
          capacity = MathMin(capacity, MathMax(0, m_lot_limit - open_lots));
       }
-      double lots = LotFloor(MathMin(capacity, risk_cash / (-loss_at_stop + m_cfg.CommissionPerLot)));
+      double lots = LotFloor(MathMin(capacity, requested));
       if(lots < m_lot_min)
       {
          Log(EVT_RISK_BLOCK, "below_minimum_volume", ticket, direction);
@@ -303,13 +378,14 @@ private:
       }
 
       SPosition pos;
+      pos.Grid = grid;
       pos.Ticket = ticket;
       pos.Direction = direction;
       pos.Volume = lots;
       pos.EntryPrice = entry;
       pos.StopLoss = stop;
-      pos.Tp1Price = PriceToTick(entry + direction * m_atr * m_cfg.TrendTp1RMult);
-      pos.Tp2Price = PriceToTick(entry + direction * m_atr * m_cfg.TrendTp2RMult);
+      pos.Tp1Price = reel ? target : PriceToTick(entry + direction * m_atr * m_cfg.TrendTp1RMult);
+      pos.Tp2Price = reel ? 0 : PriceToTick(entry + direction * m_atr * m_cfg.TrendTp2RMult);
       pos.EntryBarIndex = m_bar_index;
       pos.ExtremePrice = ExitQuote(direction);
       pos.Tp1Taken = false;
@@ -331,11 +407,13 @@ private:
           pos.Tp1Price, 0, 0, commission, quote);
    }
 
-   bool ClosePosition(const int index, const double volume, const string reason)
+   bool ClosePosition(const int index, const double volume, const string reason, const double basket_target=0)
    {
       SPosition pos = m_positions[index];
       double quote = ExitQuote(pos.Direction);
       double fill = ExitFill(pos.Direction);
+      if(reason=="BO_TP")
+         fill=pos.Direction>0 ? MathMax(pos.Tp1Price,fill) : MathMin(pos.Tp1Price,fill);
       double gross = 0;
       if(!OrderCalcProfit(Side(pos.Direction), m_cfg.Symbol, volume, pos.EntryPrice, fill, gross))
       {
@@ -359,22 +437,107 @@ private:
          m_positions[index].MarginRemaining -= margin;
       }
       MarkEquity();
-      double target = reason == "TP1" ? pos.Tp1Price : (reason == "TP2" ? pos.Tp2Price : 0);
+      double target = (reason == "TP1" || reason == "BO_TP") ? pos.Tp1Price : (reason == "TP2" ? pos.Tp2Price : basket_target);
       Log(EVT_EXIT, reason, pos.Ticket, pos.Direction, fill, volume, pos.StopLoss,
           target, gross, swap, commission, quote);
       return true;
    }
 
+   void GridStats(const int direction, SReelBasket &basket)
+   {
+      ZeroMemory(basket);
+      for(int i = 0; i < ArraySize(m_positions); i++)
+      {
+         SPosition pos = m_positions[i];
+         if(pos.Grid && pos.Direction == direction)
+            basket.Add(pos.EntryPrice, pos.Volume);
+      }
+   }
+
+   void ManageBasket(const int direction, double &exit_target)
+   {
+      SReelBasket basket;
+      GridStats(direction, basket);
+      if(basket.count == 0)
+      {
+         exit_target = 0;
+         return;
+      }
+      if(exit_target == 0)
+      {
+         double target = basket.Target(direction, m_cfg.BasketDistance);
+         if(direction * (ExitQuote(direction) - target) < 0) return;
+         exit_target = target;
+         Log(EVT_REEL_STATE, "basket_trigger", 0, direction, basket.mean, basket.lots, 0, target);
+      }
+      // Latch the original decision across failed exits, even if the remaining mean changes.
+      bool pending = false;
+      for(int i = ArraySize(m_positions)-1; i >= 0; i--)
+      {
+         if(m_positions[i].Grid && m_positions[i].Direction == direction &&
+            !ClosePosition(i, m_positions[i].Volume, "BASKET_TARGET", exit_target))
+            pending = true;
+      }
+      if(!pending) exit_target = 0;
+   }
+
+   bool ReelSessionOpen()
+   {
+      if(!m_cfg.UseSession) return true;
+      // Subtract the opening hour so the post-midnight interval belongs to the opening day.
+      MqlDateTime session;
+      TimeToStruct(m_tick.time+(540-m_cfg.ServerUtcMinutes)*60-9*3600,session);
+      return session.day_of_week>=1 && session.day_of_week<=5 &&
+             session.hour<m_cfg.SessionEnd-9;
+   }
+
+   void ReelEntry(const MqlRates &bar,const double upper,const double lower)
+   {
+      int direction=m_reel.Breakout(bar.high,bar.low,bar.close,upper,lower,m_cfg.UseWicks);
+      if(direction!=0)
+      {
+         if(ReelSessionOpen()) OpenPosition(direction,bar.close,direction>0 ? upper : lower);
+         return;
+      }
+      if(m_cfg.Profile!=REEL_GRID_REPLAY) return;
+      int touch=0;
+      if(m_center>0)
+         touch=ReelGridTouch(bar.high,bar.low,PriceToTick(m_center+m_spacing),PriceToTick(m_center-m_spacing));
+      if(m_center>0 && touch==0) return;
+      double previous_spacing=m_spacing;
+      m_center=PriceToTick(bar.close);
+      m_spacing=MathMax(m_cfg.GridATR*m_atr,2*m_tick_size);
+      Log(EVT_REEL_STATE,StringFormat("grid_center spacing=%g",m_spacing),0,touch,m_center);
+      if(touch==0 || !ReelSessionOpen() || (touch>0 ? m_exit_long : m_exit_short)!=0) return;
+      SReelBasket basket;
+      GridStats(touch,basket);
+      int level=basket.count;
+      double entry=FillPrice(touch>0 ? m_tick.ask : m_tick.bid,touch);
+      if(level<m_cfg.Layers && (level==0 || touch*(basket.last-entry)>=previous_spacing))
+         OpenPosition(touch,bar.close,0,level);
+   }
+
    void ManagePositions()
    {
+      if(m_cfg.Profile==REEL_GRID_REPLAY)
+      {
+         ManageBasket(1,m_exit_long);
+         ManageBasket(-1,m_exit_short);
+      }
       for(int i = ArraySize(m_positions) - 1; i >= 0; i--)
       {
          SPosition pos = m_positions[i];
+         if(pos.Grid) continue;
          int direction = pos.Direction;
          double quote = ExitQuote(direction);
          if(direction * (quote - pos.StopLoss) <= 0)
          {
             ClosePosition(i, pos.Volume, "STOP");
+            continue;
+         }
+         if(m_cfg.Profile!=PHASE8H_TREND)
+         {
+            if(direction*(quote-pos.Tp1Price)>=0) ClosePosition(i,pos.Volume,"BO_TP");
             continue;
          }
          if(m_bar_index - pos.EntryBarIndex >= m_cfg.TrendMaxHoldBars)
@@ -416,6 +579,9 @@ public:
    CEngine(const SConfig &cfg)
    {
       m_cfg = cfg;
+      m_indicator_time=0;
+      m_center=0; m_spacing=0;
+      m_exit_long=0; m_exit_short=0;
       m_next_ticket = 1;
       m_handle_adx = INVALID_HANDLE;
       m_handle_atr = INVALID_HANDLE;
@@ -447,16 +613,30 @@ public:
 
    bool Init()
    {
+      if(m_cfg.Profile!=PHASE8H_TREND &&
+         (m_cfg.BaseLot<=0 ||
+          (m_cfg.Profile==REEL_GRID_REPLAY && (m_cfg.Layers<1 || m_cfg.Layers>14 ||
+           m_cfg.GridATR<=0 || m_cfg.BasketDistance<=0)) ||
+          (m_cfg.UseSession && ((m_cfg.SessionEnd!=23 && m_cfg.SessionEnd!=25) ||
+           MathAbs(m_cfg.ServerUtcMinutes)>14*60))))
+         return false;
+      if(m_cfg.Profile==REEL_GRID_REPLAY && !MQLInfoInteger(MQL_TESTER))
+      {
+         Print("Reel basket reconstruction requires Strategy Tester.");
+         return false;
+      }
       if(!m_cfg.DryRun || m_cfg.Symbol != _Symbol || m_cfg.Timeframe != _Period ||
-         m_cfg.InitialBalance <= 0 || m_cfg.RiskPerTradePct <= 0 || m_cfg.RiskPerTradePct > 100 ||
+         m_cfg.InitialBalance <= 0 ||
          m_cfg.MaxDailyLossPct <= 0 || m_cfg.MaxDailyLossPct > 100 ||
          m_cfg.MaxEquityDrawdownPct <= 0 || m_cfg.MaxEquityDrawdownPct > 100 ||
          m_cfg.MaxPositions <= 0 || m_cfg.Leverage <= 0 ||
+         m_cfg.TrendLookback < 1 ||
+         (m_cfg.Profile==PHASE8H_TREND && (m_cfg.RiskPerTradePct <= 0 || m_cfg.RiskPerTradePct > 100 ||
          m_cfg.AdxPeriod <= 0 || m_cfg.AtrMin < 0 || m_cfg.AtrMax < m_cfg.AtrMin ||
-         m_cfg.TrendLookback < 1 || m_cfg.TrendAtrStopMult <= 0 ||
+         m_cfg.TrendAtrStopMult <= 0 ||
          m_cfg.TrendTrailingMult <= 0 || m_cfg.TrendTp1RMult <= 0 ||
          m_cfg.TrendTp2RMult <= m_cfg.TrendTp1RMult ||
-         m_cfg.TrendTp1Ratio <= 0 || m_cfg.TrendTp1Ratio >= 1 || m_cfg.TrendMaxHoldBars <= 0 ||
+         m_cfg.TrendTp1Ratio <= 0 || m_cfg.TrendTp1Ratio >= 1 || m_cfg.TrendMaxHoldBars <= 0)) ||
          m_cfg.SlippagePoints < 0 || m_cfg.CommissionPerLot < 0 ||
          m_cfg.SwapTripleWeekday < 1 || m_cfg.SwapTripleWeekday > 5)
       {
@@ -494,14 +674,18 @@ public:
          return false;
       }
 
-      m_handle_adx = iADX(m_cfg.Symbol, m_cfg.Timeframe, m_cfg.AdxPeriod);
-      m_handle_atr = iATR(m_cfg.Symbol, m_cfg.Timeframe, 14);
-      if(m_handle_adx == INVALID_HANDLE || m_handle_atr == INVALID_HANDLE)
+      if(m_cfg.Profile==PHASE8H_TREND)
       {
-         Print("Indicator initialization failed: ", GetLastError());
-         return false;
+         m_handle_adx = iADX(m_cfg.Symbol, m_cfg.Timeframe, m_cfg.AdxPeriod);
+         m_handle_atr = iATR(m_cfg.Symbol, m_cfg.Timeframe, 14);
+         if(m_handle_adx == INVALID_HANDLE || m_handle_atr == INVALID_HANDLE)
+         {
+            Print("Indicator initialization failed: ", GetLastError());
+            return false;
+         }
       }
-      m_ready = m_logger.Init(m_cfg.Symbol, m_cfg.Magic);
+      string profile=m_cfg.Profile==PHASE8H_TREND ? "phase8h_relaxed_trend" : EnumToString(m_cfg.Profile);
+      m_ready = m_logger.Init(m_cfg.Symbol,m_cfg.Magic,profile);
       return m_ready;
    }
 
@@ -522,6 +706,12 @@ public:
             m_cfg.MaxEquityDrawdownPct, m_cfg.MaxPositions, (int)m_cfg.Compounding,
             m_lot_min, m_lot_max, m_lot_step, m_cfg.Leverage,
             m_cfg.CommissionPerLot, m_cfg.SlippagePoints, m_cfg.SwapTripleWeekday);
+         if(m_cfg.Profile!=PHASE8H_TREND)
+            inputs=StringFormat("tf=%s N=%d wick=%d ema=20/50 adx=14/14/20 atr=14 sl=0.8 tp=1 grid_k=%g layers=%d basket=%g base_lot=%g auto_lot=%d ref_balance=%g session=%d end_jst=%d server_utc_min=%d cap=%d day_loss=%g mdd=%g",
+                       EnumToString(m_cfg.Timeframe),m_cfg.TrendLookback,(int)m_cfg.UseWicks,m_cfg.GridATR,
+                       m_cfg.Layers,m_cfg.BasketDistance,m_cfg.BaseLot,(int)m_cfg.AutoLot,m_cfg.ReferenceBalance,
+                       (int)m_cfg.UseSession,m_cfg.SessionEnd,m_cfg.ServerUtcMinutes,m_cfg.MaxPositions,
+                       m_cfg.MaxDailyLossPct,m_cfg.MaxEquityDrawdownPct);
          Log(EVT_START, inputs);
       }
       CheckDayChange();
@@ -539,8 +729,11 @@ public:
       {
          m_bar_index++;
          m_last_bar_time = bar_time;
-         if(!entry_data && ArraySize(m_positions) > 0)
-            Log(EVT_ERROR, "closed_bar_indicators_unavailable");
+         if(!entry_data)
+         {
+            if(ArraySize(m_positions) > 0) Log(EVT_ERROR, "closed_bar_indicators_unavailable");
+            else if(m_cfg.Profile != PHASE8H_TREND) Log(EVT_REEL_STATE, "waiting_for_closed_history");
+         }
       }
       if(entry_data)
          m_atr = atr;
@@ -550,7 +743,13 @@ public:
       bool marked = MarkEquity();
       if(new_bar && marked)
          Log(EVT_DAILY, "bar_snapshot");
-      if(!entry_data || !marked || atr < m_cfg.AtrMin || atr > m_cfg.AtrMax ||
+      if(!entry_data || !marked) return;
+      if(m_cfg.Profile!=PHASE8H_TREND)
+      {
+         ReelEntry(closed,upper,lower);
+         return;
+      }
+      if(atr < m_cfg.AtrMin || atr > m_cfg.AtrMax ||
          adx < m_cfg.AdxThreshold || adx_prev < m_cfg.AdxPersistence)
          return;
 

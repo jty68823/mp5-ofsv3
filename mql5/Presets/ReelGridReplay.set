@@ -1,0 +1,13 @@
+; MT5 Strategy Tester, PaperTrading, reconstruction with inferred grid and basket.
+InpProfile=2
+InpDryRun=true
+InpReelLookback=20
+InpReelUseWicks=false
+InpReelGridATR=0.5
+InpReelBasketDistance=1.17
+InpReelLayers=8
+InpReelMaxPositions=16
+InpReelBaseLot=0.01
+InpReelAutoLot=true
+InpReelReferenceBalance=50000
+InpReelUseSession=false

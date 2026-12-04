@@ -1,5 +1,7 @@
 # OFSV3 Project - Complete Summary
 
+The current EA defaults to REEL_BREAKOUT. Select PHASE8H_TREND to reproduce the earlier paper configuration, or REEL_GRID_REPLAY for the bounded basket reconstruction in Strategy Tester. [Reconstruction details](research/reel_reconstruction.md)
+
 ## Overview
 Volume Profile + Emotional Index (MFI-based) + 4-Filter Trading System for XAUUSD.s (Gold)
 M15 timeframe, 21,478 bars (2026-01 to 2026-11), tick_size=0.01, contract_size=100
@@ -274,7 +276,7 @@ ofsv3-research/
 The previous breakout range included the signal candle. Its close could never exceed
 that range's highest high or fall below its lowest low on valid OHLC. The engine now
 compares closed candle 1 to candle shifts 2…N+1 and reads the matching ADX and ATR
-buffers. The relaxed Phase 8h defaults are still a distinct profile from preregistered
+buffers. The legacy relaxed Phase 8h settings form a distinct profile from preregistered
 Phase 8g G2. MetaEditor compilation, the real-tick tester result and gate ④ evidence
 are pending. See the README for the actual terminal and log paths.
 
