@@ -1,18 +1,15 @@
-//+------------------------------------------------------------------+
-//| Engine.mqh — Paper Trading Engine (Phase 9)                      |
-//| Phase 8g G2 복합 레짐 로직을 MQL5로 이식, DRY_RUN 모드            |
-//| 실시간 신호 생성 → 시뮬 체결 → 로깅 → 위험 관리                   |
-//+------------------------------------------------------------------+
-#property copyright "OFSV3 Research"
-#property link      "https://github.com/"
-#property version   "1.00"
-#property strict
+#ifndef OFSV3_PAPER_ENGINE
+#define OFSV3_PAPER_ENGINE
 
 #include "Logger.mqh"
+#include "ReelRules.mqh"
 
-//--- 설정 구조체 (Phase 8h 최적화 파라미터)
 struct SConfig
 {
+   ENUM_PAPER_PROFILE Profile;
+   bool UseWicks, AutoLot, UseSession;
+   double GridATR, BasketDistance, BaseLot, ReferenceBalance;
+   int Layers, SessionEnd, ServerUtcMinutes;
    //--- 공통
    string         Symbol;              // 심볼 (GOLD/XAUUSD.s)
    ENUM_TIMEFRAMES Timeframe;          // 타임프레임 (PERIOD_M15)
@@ -43,677 +40,723 @@ struct SConfig
    double         TrendTp1RMult;       // 1.0 (TP1 = 1.0 ATR, Phase 8h)
    double         TrendTp1Ratio;       // 0.5 (TP1 50% 청산, Phase 8h)
    double         TrendTp2RMult;       // 3.0 (TP2 = 3.0 ATR, Phase 8h)
-   double         TrendTp2Ratio;       // 0.5 (TP2 50% 청산, Phase 8h)
    int            TrendMaxHoldBars;    // 96 (최대 보유 24시간, Phase 8h)
 
-   //--- 횡보 레짐 (ADX < 20) - 현재 비활성화 (Phase 8g/8h 검증 결과 비수익)
-   int            RangeBbPeriod;       // 20
-   double         RangeBbMult;         // 2.0
-   int            RangeRsiPeriod;      // 14
-   double         RangeRsiOversold;    // 30.0
-   double         RangeRsiOverbought;  // 70.0
-   double         RangeBbWidthMinPct;  // 0.002 (0.2%)
-   double         RangeAdxMax;         // 20.0
-   double         RangeAtrStopMult;    // 1.0
-   int            RangeMaxHoldBars;    // 36
-
-   //--- 비용 모델 (Phase 8h 백테스트 가정)
-   double         SpreadPoints;        // 스프레드 포인트 (실시간 측정)
-   double         SlippagePoints;      // 슬리피지 포인트 (1 tick = 0.01)
-   double         CommissionPerLot;    // 수수료 $/lot (Phase 8h: $5/lot)
-   int            SwapTripleWeekday;   // 수요일=2 (0=일, 2=수)
+   double SlippagePoints;
+   double CommissionPerLot;
+   int SwapTripleWeekday;
 };
 
-//--- 포지션 상태 (시뮬용) - Phase 8h: 듀얼 TP 지원
+
 struct SPosition
 {
-   long           Ticket;              // 가상 티켓
-   int            Direction;           // +1=BUY, -1=SELL
-   double         Volume;              // 현재 잔여 랏
-   double         EntryPrice;          // 진입가
-   double         StopLoss;            // 손절가
-   double         Tp1Price;            // TP1 가격 (Phase 8h)
-   double         Tp2Price;            // TP2 가격 (Phase 8h)
-   datetime       EntryTime;           // 진입 시각 (datetime)
-   int            EntryBarIndex;       // 진입 봉 인덱스
-   double         HighestPrice;        // 진입 후 최고가 (트레일링용)
-   double         LowestPrice;         // 진입 후 최저가 (트레일링용)
-   bool           Tp1Taken;            // TP1 청산 여부 (Phase 8h)
-   bool           Tp2Taken;            // TP2 청산 여부 (Phase 8h)
-   double         RealizedPnl;         // 실현 손익 누적
-   double         SwapAccum;           // 스왑 누적
-   double         CommissionPaid;      // 수수료 누적
-   string         Regime;              // "TREND" or "RANGE"
-   string         Tag;                 // 진입 태그
+   bool   Grid;
+   long   Ticket;
+   int    Direction;
+   double Volume;
+   double EntryPrice;
+   double StopLoss;
+   double Tp1Price;
+   double Tp2Price;
+   int    EntryBarIndex;
+   double ExtremePrice;
+   bool   Tp1Taken;
+   double SwapAccum;
+   double CommissionRemaining;
+   double MarginRemaining;
 };
 
-//--- 엔진 클래스
 class CEngine
 {
 private:
-   SConfig        m_cfg;
-   CLogger       *m_logger;            // 포인터로 변경 (동적 생성)
-   SPosition      m_positions[];       // 시뮬 포지션 배열
-   int            m_max_positions;     // 최대 포지션 수
-   long           m_next_ticket;       // 다음 티켓 번호
+   SConfig   m_cfg;
+   CLogger   m_logger;
+   CReelIndicators m_reel;
+   datetime  m_indicator_time;
+   double    m_center, m_spacing;
+   double    m_exit_long, m_exit_short;
+   SPosition m_positions[];
+   long      m_next_ticket;
+   int       m_handle_adx;
+   int       m_handle_atr;
+   datetime  m_last_bar_time;
+   datetime  m_day;
+   int       m_bar_index;
+   double    m_atr;
+   double    m_point;
+   double    m_tick_size;
+   double    m_lot_step;
+   double    m_lot_min;
+   double    m_lot_max;
+   double    m_lot_limit;
+   long      m_account_leverage;
+   double    m_balance;
+   double    m_equity;
+   double    m_margin;
+   double    m_day_start_equity;
+   double    m_peak_equity;
+   bool      m_day_blocked;
+   bool      m_mdd_halted;
+   bool      m_ready;
+   bool      m_log_failed;
+   bool      m_swap_points;
+   MqlTick   m_tick;
 
-   //--- 지표 핸들
-   int            m_handle_adx;
-   int            m_handle_atr;
-   int            m_handle_bb;
-   int            m_handle_rsi;
-
-   //--- 데이터 버퍼
-   double         m_adx_buf[];
-   double         m_atr_buf[];
-   double         m_bb_upper[];
-   double         m_bb_lower[];
-   double         m_bb_middle[];
-   double         m_rsi_buf[];
-
-   //--- 상태 변수
-   datetime       m_last_bar_time;     // 마지막 처리 봉 시간
-   int            m_bars_processed;    // 처리된 봉 수
-   double         m_daily_pnl;         // 일일 손익
-   datetime       m_last_day;          // 마지막 일자
-   double         m_day_start_equity;  // 일일 시작 에쿼티
-   bool           m_day_blocked;       // 일일 손실 한도 차단 여부
-   bool           m_mdd_halted;        // MDD 정지 여부
-   double         m_peak_equity;       // 피크 에쿼티
-   int            m_signals_generated; // 생성된 신호 수
-   int            m_orders_sent;       // 전송된 주문 수 (시뮬)
-   int            m_fills;             // 체결 수 (시뮬)
-
-public:
-   //--- 생성자
-   void CEngine(const SConfig &cfg)
+   double LotFloor(const double volume)
    {
-      m_cfg = cfg;
-      m_logger = new CLogger("paper_" + cfg.Symbol, LOG_INFO, true);
-      m_max_positions = cfg.MaxPositions;
-      m_next_ticket = 1000000;
-      m_last_bar_time = 0;
-      m_bars_processed = 0;
-      m_daily_pnl = 0.0;
-      m_last_day = 0;
-      m_day_start_equity = cfg.InitialBalance;
-      m_day_blocked = false;
-      m_mdd_halted = false;
-      m_peak_equity = cfg.InitialBalance;
-      m_signals_generated = 0;
-      m_orders_sent = 0;
-      m_fills = 0;
-
-      ArrayResize(m_positions, 0);
+      return NormalizeDouble(MathFloor(volume / m_lot_step + 1e-8) * m_lot_step, 8);
    }
 
-   //--- 소멸자
-   void ~CEngine()
+   ENUM_ORDER_TYPE Side(const int direction)
    {
-      if(m_logger != NULL)
-      {
-         m_logger.Info("Engine shutdown", StringFormat("bars=%d signals=%d orders=%d fills=%d",
-                     m_bars_processed, m_signals_generated, m_orders_sent, m_fills));
-         delete m_logger;
-         m_logger = NULL;
-      }
+      return direction > 0 ? ORDER_TYPE_BUY : ORDER_TYPE_SELL;
    }
 
-   //--- 초기화 (지표 생성)
-   bool Init()
+   double ExitQuote(const int direction)
    {
-      // ADX
-      m_handle_adx = iADX(m_cfg.Symbol, m_cfg.Timeframe, m_cfg.AdxPeriod);
-      if(m_handle_adx == INVALID_HANDLE)
-      {
-         if(m_logger != NULL) m_logger.Error("Failed to create ADX handle", GetLastError());
-         return false;
-      }
-
-      // ATR
-      m_handle_atr = iATR(m_cfg.Symbol, m_cfg.Timeframe, 14);
-      if(m_handle_atr == INVALID_HANDLE)
-      {
-         if(m_logger != NULL) m_logger.Error("Failed to create ATR handle", GetLastError());
-         return false;
-      }
-
-      // Bollinger Bands
-      m_handle_bb = iBands(m_cfg.Symbol, m_cfg.Timeframe, m_cfg.RangeBbPeriod, 0, m_cfg.RangeBbMult, PRICE_CLOSE);
-      if(m_handle_bb == INVALID_HANDLE)
-      {
-         if(m_logger != NULL) m_logger.Error("Failed to create BB handle", GetLastError());
-         return false;
-      }
-
-      // RSI
-      m_handle_rsi = iRSI(m_cfg.Symbol, m_cfg.Timeframe, m_cfg.RangeRsiPeriod, PRICE_CLOSE);
-      if(m_handle_rsi == INVALID_HANDLE)
-      {
-         if(m_logger != NULL) m_logger.Error("Failed to create RSI handle", GetLastError());
-         return false;
-      }
-
-      if(m_logger != NULL)
-         m_logger.Info("Indicators initialized", StringFormat("ADX=%d ATR=%d BB=%d RSI=%d",
-                     m_handle_adx, m_handle_atr, m_handle_bb, m_handle_rsi));
-      return true;
+      return direction > 0 ? m_tick.bid : m_tick.ask;
    }
 
-   //--- 메인 루프 (OnTick에서 호출)
-   void OnTick()
+   double FillPrice(const double quote, const int trade_side)
    {
-      // 1. 새 봉 확인
-      datetime cur_bar_time = iTime(m_cfg.Symbol, m_cfg.Timeframe, 0);
-      if(cur_bar_time == m_last_bar_time) return; // 같은 봉이면 스킵
-
-      // 2. 일자 변경 체크
-      CheckDayChange(cur_bar_time);
-
-      // 3. 지표 데이터 업데이트
-      if(!UpdateIndicators()) return;
-
-      // 4. 기존 포지션 관리 (스탑/TP/트레일/최대보유/강제청산)
-      ManagePositions(cur_bar_time);
-
-      // 5. 신규 진입 신호 생성 (MDD 정지/일일 차단 시 스킵)
-      if(!m_mdd_halted && !m_day_blocked)
-      {
-         CheckEntrySignals(cur_bar_time);
-      }
-
-      // 6. 계좌 스냅샷 로그 (일일 1회 또는 포지션 변경 시)
-      if(m_bars_processed % 96 == 0 || m_fills > 0) // 96봉 = 1일(M15)
-      {
-         if(m_logger != NULL) m_logger.LogAccountSnapshot(m_cfg.Symbol, m_cfg.Magic);
-      }
-
-      m_last_bar_time = cur_bar_time;
-      m_bars_processed++;
+      double ticks = (quote + trade_side * m_cfg.SlippagePoints * m_point) / m_tick_size;
+      double rounded = trade_side > 0 ? MathCeil(ticks - 1e-8) : MathFloor(ticks + 1e-8);
+      return PriceToTick(rounded * m_tick_size);
    }
 
-   //--- 일자 변경 체크 및 스왑 적용
-   void CheckDayChange(const datetime cur_time)
+   double ExitFill(const int direction)
    {
-      // TimeDayOfYear 대신 수동 계산
-      int cur_day = DayOfYear(cur_time);
-      int last_day = (m_last_day != 0) ? DayOfYear(m_last_day) : -1;
-
-      if(m_last_day != 0 && cur_day != last_day)
-      {
-         // 일일 리셋
-         m_daily_pnl = 0.0;
-         m_day_blocked = false;
-         m_day_start_equity = AccountInfoDouble(ACCOUNT_EQUITY);
-
-         // 수요일 스왑 3배 (서버 시간 기준) - MqlDateTime.day_of_week 사용 (0=일, 2=수)
-         MqlDateTime dt_struct;
-         TimeToStruct(cur_time, dt_struct);
-         if(dt_struct.day_of_week == m_cfg.SwapTripleWeekday)
-         {
-            ApplySwapTriple();
-         }
-
-         if(m_logger != NULL)
-            m_logger.Info("New trading day", StringFormat("day=%d equity=%.2f", cur_day, m_day_start_equity));
-      }
-      m_last_day = cur_time;
+      return FillPrice(ExitQuote(direction), -direction);
    }
 
-   //--- 헬퍼: 연중 일자 계산 (1~366)
-   int DayOfYear(const datetime dt)
+   double PriceToTick(const double price)
    {
-      MqlDateTime dt_struct;
-      TimeToStruct(dt, dt_struct);
-      // 1월 1일부터의 경과 일수 계산
-      int days_in_month[] = {31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31};
-      // 윤년 체크
-      if((dt_struct.year % 4 == 0 && dt_struct.year % 100 != 0) || (dt_struct.year % 400 == 0))
-         days_in_month[1] = 29;
-
-      int day_of_year = dt_struct.day;
-      for(int m = 0; m < dt_struct.mon - 1; m++)
-         day_of_year += days_in_month[m];
-      return day_of_year;
+      return NormalizeDouble(MathRound(price / m_tick_size) * m_tick_size,
+                             (int)SymbolInfoInteger(m_cfg.Symbol, SYMBOL_DIGITS));
    }
 
-   //--- 지표 버퍼 업데이트
-   bool UpdateIndicators()
+   void Log(const EVENT_TYPE kind, const string reason, const long ticket = 0,
+            const int direction = 0, const double price = 0, const double lots = 0,
+            const double sl = 0, const double tp = 0, const double gross = 0,
+            const double swap = 0, const double commission = 0, const double quote = 0)
    {
-      int need = MathMax(m_cfg.AdxPeriod, MathMax(14, MathMax(m_cfg.RangeBbPeriod, m_cfg.RangeRsiPeriod))) + 10;
-      int total = iBars(m_cfg.Symbol, m_cfg.Timeframe);
-      if(total < need)
-      {
-         if(m_logger != NULL) m_logger.Warn("Insufficient bars", StringFormat("have=%d need=%d", total, need));
-         return false;
-      }
-
-      ArrayResize(m_adx_buf, need);
-      ArrayResize(m_atr_buf, need);
-      ArrayResize(m_bb_upper, need);
-      ArrayResize(m_bb_lower, need);
-      ArrayResize(m_bb_middle, need);
-      ArrayResize(m_rsi_buf, need);
-
-      // 최신 need개 봉 데이터 가져오기 (0=현재 형성중, 1=최근 확정)
-      if(CopyBuffer(m_handle_adx, 0, 1, need, m_adx_buf) != need) return false;
-      if(CopyBuffer(m_handle_atr, 0, 1, need, m_atr_buf) != need) return false;
-      if(CopyBuffer(m_handle_bb, 0, 1, need, m_bb_upper) != need) return false;    // 상단
-      if(CopyBuffer(m_handle_bb, 1, 1, need, m_bb_middle) != need) return false;   // 중간
-      if(CopyBuffer(m_handle_bb, 2, 1, need, m_bb_lower) != need) return false;    // 하단
-      if(CopyBuffer(m_handle_rsi, 0, 1, need, m_rsi_buf) != need) return false;
-
-      return true;
+      if(!m_logger.Write(m_tick.time, kind, m_cfg.Symbol, m_cfg.Magic, ticket, direction,
+                         price, lots, sl, tp, gross, swap, commission, m_equity, m_balance,
+                         m_margin, quote, (m_tick.ask - m_tick.bid) / m_point, reason))
+         m_log_failed = true;
    }
 
-   //--- 신규 진입 신호 체크 (Phase 8h: 복합 레짐 필터)
-   void CheckEntrySignals(const datetime cur_time)
+   bool MarkEquity()
    {
-      // 현재 봉 인덱스 0 (최근 확정 봉, m_adx_buf[0])
-      int i = 0;
-
-      double adx = m_adx_buf[i];
-      double adx_prev = (ArraySize(m_adx_buf) > 1) ? m_adx_buf[1] : adx; // 이전 봉 ADX
-      double atr = m_atr_buf[i];
-      double close = iClose(m_cfg.Symbol, m_cfg.Timeframe, 1);
-      double high = iHigh(m_cfg.Symbol, m_cfg.Timeframe, 1);
-      double low = iLow(m_cfg.Symbol, m_cfg.Timeframe, 1);
-
-      if(adx <= 0 || atr <= 0) return;
-
-      // Phase 8h: ATR 필터 (너무 조용한/변동성 큰 장 회피)
-      if(atr < m_cfg.AtrMin || atr > m_cfg.AtrMax) return;
-
-      // Phase 8h: ADX 지속성 필터 (이전 봉 ADX도 임계값 이상)
-      if(adx_prev < m_cfg.AdxPersistence) return;
-
-      // 레짐 분류: ADX >= 30 추세, ADX < 20 횡보 (20-30은 노트레이드 존)
-      bool is_trend = (adx >= m_cfg.AdxThreshold);
-      bool is_range = (adx < m_cfg.RangeAdxMax);
-
-      //--- 추세 레짐: 브레이크아웃 100봉 (Phase 8h)
-      if(is_trend)
-      {
-         double brk_hi = HighestHigh(m_cfg.TrendLookback);
-         double brk_lo = LowestLow(m_cfg.TrendLookback);
-
-         int sig = 0;
-         if(close > brk_hi) sig = 1;
-         else if(close < brk_lo) sig = -1;
-
-         if(sig != 0)
-         {
-            OpenPosition(sig, close, atr, "TREND", StringFormat("bo%d", m_cfg.TrendLookback), cur_time);
-         }
-      }
-      //--- 횡보 레짐: BB + RSI 평균회귀 (Phase 8h 검증 결과 비수익으로 비활성화)
-      // 주석 해제하여 활성화 가능 (단, 검증 결과 범위장에서 지속적 손실 발생)
-      else if(is_range && false) // 의도적으로 비활성화: false 조건
-      {
-         // Phase 8h 필터: ADX <= 20 (강한 횡보만)
-         if(adx > m_cfg.RangeAdxMax) return;
-
-         double bb_upper = m_bb_upper[i];
-         double bb_lower = m_bb_lower[i];
-         double bb_mid = m_bb_middle[i];
-         double rsi = m_rsi_buf[i];
-
-         // BB 폭 필터: (Upper - Lower) / close >= 0.2% (Phase 8h: 0.002)
-         double bb_width = (bb_upper - bb_lower) / close;
-         if(bb_width < m_cfg.RangeBbWidthMinPct) return;
-
-         int sig = 0;
-         if(close <= bb_lower && rsi <= m_cfg.RangeRsiOversold) sig = 1;
-         else if(close >= bb_upper && rsi >= m_cfg.RangeRsiOverbought) sig = -1;
-
-         if(sig != 0)
-         {
-            OpenPosition(sig, close, atr, "RANGE", StringFormat("bb_rsi%d", m_cfg.RangeBbPeriod), cur_time);
-         }
-      }
-      // ADX 20-30 구간: 노트레이드 존 (추세도 횡보도 아님)
-   }
-
-   //--- 포지션 진입 (시뮬) - Phase 8h: 듀얼 TP 설정
-   void OpenPosition(int dir, double entry_price, double atr, const string regime, const string tag, datetime entry_time)
-   {
-      // 포지션 수 제한
-      if(ArraySize(m_positions) >= m_max_positions) return;
-
-      // 랏 사이징 (고정분율 0.25% 복리)
-      double equity = AccountInfoDouble(ACCOUNT_EQUITY);
-      double risk_cash = equity * (m_cfg.RiskPerTradePct / 100.0);
-      double stop_dist = atr * (regime == "TREND" ? m_cfg.TrendAtrStopMult : m_cfg.RangeAtrStopMult);
-      double stop_price = entry_price - dir * stop_dist;
-      double loss_per_lot = stop_dist * GetTickValue(); // 포인트당 가치
-
-      if(loss_per_lot <= 0) return;
-
-      double lots = risk_cash / loss_per_lot;
-      // 스텝 반올림
-      lots = NormalizeDouble(MathFloor(lots / m_cfg.VolumeStep) * m_cfg.VolumeStep, 2);
-      lots = MathMax(m_cfg.VolumeMin, MathMin(lots, m_cfg.VolumeMax));
-
-      // 마진 체크
-      double margin_req = GetMarginRequired(lots, entry_price);
-      double free_margin = AccountInfoDouble(ACCOUNT_MARGIN_FREE);
-      if(margin_req > free_margin * 0.9) // 90% 안전 마진
-      {
-         if(m_logger != NULL)
-            m_logger.LogEvent(EVT_RISK_BLOCK, m_cfg.Symbol, m_cfg.Magic, 0, dir, entry_price, lots,
-                           stop_price, 0, 0, 0, 0, equity, AccountInfoDouble(ACCOUNT_BALANCE),
-                           AccountInfoDouble(ACCOUNT_MARGIN), free_margin, "margin_insufficient");
-         return;
-      }
-
-      // 수수료 차감 (시뮬)
-      double commission = lots * m_cfg.CommissionPerLot;
-      double slippage_cost = lots * m_cfg.SlippagePoints * GetTickValue();
-
-      // TP 가격 계산 (Phase 8h: 듀얼 TP)
-      double tp1_dist = 0, tp2_dist = 0;
-      if(regime == "TREND")
-      {
-         tp1_dist = atr * m_cfg.TrendTp1RMult;
-         tp2_dist = atr * m_cfg.TrendTp2RMult;
-      }
-      else
-      {
-         tp1_dist = atr * m_cfg.RangeAtrStopMult * 2.5; // R=2.5 for range (fallback)
-         tp2_dist = tp1_dist;
-      }
-      double tp1_price = entry_price + dir * tp1_dist;
-      double tp2_price = entry_price + dir * tp2_dist;
-
-      // 가상 포지션 생성
-      SPosition pos;
-      pos.Ticket = m_next_ticket++;
-      pos.Direction = dir;
-      pos.Volume = lots;
-      pos.EntryPrice = entry_price;
-      pos.StopLoss = stop_price;
-      pos.Tp1Price = tp1_price;
-      pos.Tp2Price = tp2_price;
-      pos.EntryTime = entry_time;
-      pos.EntryBarIndex = m_bars_processed;
-      pos.HighestPrice = entry_price;
-      pos.LowestPrice = entry_price;
-      pos.Tp1Taken = false;
-      pos.Tp2Taken = false;
-      pos.RealizedPnl = -commission - slippage_cost; // 진입 비용 선반영
-      pos.SwapAccum = 0;
-      pos.CommissionPaid = commission;
-      pos.Regime = regime;
-      pos.Tag = tag;
-
-      int idx = ArraySize(m_positions);
-      ArrayResize(m_positions, idx + 1);
-      m_positions[idx] = pos;
-
-      m_orders_sent++;
-      m_fills++;
-
-      // 로그
-      if(m_logger != NULL)
-         m_logger.LogEvent(EVT_SIGNAL, m_cfg.Symbol, m_cfg.Magic, pos.Ticket, dir, entry_price, lots,
-                        stop_price, tp1_price, pos.RealizedPnl, 0, commission,
-                        equity, AccountInfoDouble(ACCOUNT_BALANCE),
-                        AccountInfoDouble(ACCOUNT_MARGIN), free_margin,
-                        StringFormat("%s entry %s lots=%.2f atr=%.5f TP1=%.5f TP2=%.5f SL=%.5f", regime, tag, lots, atr, tp1_price, tp2_price, stop_price));
-   }
-
-   //--- 포지션 관리 (스탑/TP/트레일/최대보유/강제청산) - Phase 8h: 듀얼 TP, 트레일링 업데이트
-   void ManagePositions(const datetime cur_time)
-   {
-      double bid = SymbolInfoDouble(m_cfg.Symbol, SYMBOL_BID);
-      double ask = SymbolInfoDouble(m_cfg.Symbol, SYMBOL_ASK);
-      double atr = m_atr_buf[0];
-
-      for(int i = ArraySize(m_positions) - 1; i >= 0; i--)
-      {
-         SPosition pos = m_positions[i]; // 복사본 사용
-
-         // 현재가 (방향별)
-         double cur_price = (pos.Direction > 0) ? bid : ask;
-
-         // 트레일링/최고최저가 업데이트
-         if(pos.Direction > 0)
-         {
-            if(cur_price > pos.HighestPrice) pos.HighestPrice = cur_price;
-         }
-         else
-         {
-            if(cur_price < pos.LowestPrice) pos.LowestPrice = cur_price;
-         }
-
-         // 보유 봉 수
-         int bars_held = m_bars_processed - pos.EntryBarIndex;
-         int max_hold = (pos.Regime == "TREND") ? m_cfg.TrendMaxHoldBars : m_cfg.RangeMaxHoldBars;
-
-         bool should_close = false;
-         string close_reason = "";
-
-         // 1. 스탑 체크 (갭 고려: 시가 갭시 시가 체결)
-         double stop_price = pos.StopLoss;
-         if(pos.Direction > 0)
-         {
-            // 롱: low <= stop이면 청산
-            double low = iLow(m_cfg.Symbol, m_cfg.Timeframe, 1);
-            if(low <= stop_price)
-            {
-               // 갭 다운 시 시가 체결
-               double open = iOpen(m_cfg.Symbol, m_cfg.Timeframe, 1);
-               double fill_price = (open < stop_price) ? open : stop_price;
-               should_close = true;
-               close_reason = "STOP";
-               ClosePosition(i, fill_price, close_reason);
-               continue;
-            }
-         }
-         else
-         {
-            // 숏: high >= stop이면 청산
-            double high = iHigh(m_cfg.Symbol, m_cfg.Timeframe, 1);
-            if(high >= stop_price)
-            {
-               double open = iOpen(m_cfg.Symbol, m_cfg.Timeframe, 1);
-               double fill_price = (open > stop_price) ? open : stop_price;
-               should_close = true;
-               close_reason = "STOP";
-               ClosePosition(i, fill_price, close_reason);
-               continue;
-            }
-         }
-
-         // 2. TP1 체크 (Phase 8h: 듀얼 TP - TP1 = 1.0ATR 50%)
-         if(!pos.Tp1Taken)
-         {
-            bool tp1_hit = false;
-            if(pos.Direction > 0 && cur_price >= pos.Tp1Price) tp1_hit = true;
-            else if(pos.Direction < 0 && cur_price <= pos.Tp1Price) tp1_hit = true;
-
-            if(tp1_hit)
-            {
-               double tp1_lots = NormalizeDouble(pos.Volume * m_cfg.TrendTp1Ratio, 2);
-               ClosePartialPosition(i, tp1_lots, pos.Tp1Price, "TP1");
-               m_positions[i].Tp1Taken = true;
-               m_positions[i].Volume -= tp1_lots; // 잔여 수량 업데이트
-
-               // TP1 후: 스탑을 진입가로 이동 (BE) + 트레일링 시작
-               m_positions[i].StopLoss = pos.EntryPrice;
-            }
-         }
-
-         // 3. TP2 체크 (Phase 8h: TP2 = 3.0ATR 50%)
-         if(pos.Tp1Taken && !pos.Tp2Taken)
-         {
-            bool tp2_hit = false;
-            if(pos.Direction > 0 && cur_price >= pos.Tp2Price) tp2_hit = true;
-            else if(pos.Direction < 0 && cur_price <= pos.Tp2Price) tp2_hit = true;
-
-            if(tp2_hit)
-            {
-               // 잔여 전체 청산 (TP2 = 50% of original = remaining 50%)
-               ClosePosition(i, pos.Tp2Price, "TP2");
-               continue;
-            }
-         }
-
-         // 4. 트레일링 (추세 레짐만, TP1 이후에만 활성화 - Phase 8h)
-         if(pos.Regime == "TREND" && pos.Tp1Taken)
-         {
-            double trail_dist = atr * m_cfg.TrendTrailingMult;
-            double new_stop = 0;
-
-            if(pos.Direction > 0)
-            {
-               new_stop = pos.HighestPrice - trail_dist;
-               if(new_stop > pos.StopLoss)
-               {
-                  m_positions[i].StopLoss = new_stop;
-                  if(m_logger != NULL)
-                     m_logger.Debug("Trailing stop updated", StringFormat("ticket=%lld new_sl=%.5f", pos.Ticket, new_stop));
-               }
-            }
-            else
-            {
-               new_stop = pos.LowestPrice + trail_dist;
-               if(new_stop < pos.StopLoss)
-               {
-                  m_positions[i].StopLoss = new_stop;
-                  if(m_logger != NULL)
-                     m_logger.Debug("Trailing stop updated", StringFormat("ticket=%lld new_sl=%.5f", pos.Ticket, new_stop));
-               }
-            }
-         }
-
-         // 5. 최대 보유 봉 청산
-         if(bars_held >= max_hold)
-         {
-            ClosePosition(i, cur_price, "MAX_HOLD");
-            continue;
-         }
-
-         // 6. 강제 청산 조건 (MDD 정지 시 전체 청산은 안 함, 신규 진입만 차단)
-      }
-   }
-
-   //--- 전체 청산
-   void ClosePosition(int idx, double price, const string reason)
-   {
-      if(idx < 0 || idx >= ArraySize(m_positions)) return;
-
-      SPosition pos = m_positions[idx];
-      double pnl = (price - pos.EntryPrice) * pos.Direction * pos.Volume * GetTickValue();
-      double net_pnl = pnl + pos.SwapAccum - pos.CommissionPaid;
-
-      // 계좌 반영 (시뮬)
-      double equity = AccountInfoDouble(ACCOUNT_EQUITY);
-      double balance = AccountInfoDouble(ACCOUNT_BALANCE);
-
-      if(m_logger != NULL)
-         m_logger.LogEvent(EVT_EXIT, m_cfg.Symbol, m_cfg.Magic, pos.Ticket, pos.Direction, price, pos.Volume,
-                        pos.StopLoss, 0, net_pnl, pos.SwapAccum, pos.CommissionPaid,
-                        equity, balance, AccountInfoDouble(ACCOUNT_MARGIN),
-                        AccountInfoDouble(ACCOUNT_MARGIN_FREE),
-                        StringFormat("%s close %s reason=%s r=%.2f", pos.Regime, pos.Tag, reason, net_pnl));
-
-      // 배열에서 제거
-      for(int j = idx; j < ArraySize(m_positions) - 1; j++)
-      {
-         m_positions[j] = m_positions[j + 1];
-      }
-      ArrayResize(m_positions, ArraySize(m_positions) - 1);
-   }
-
-   //--- 부분 청산
-   void ClosePartialPosition(int idx, double lots, double price, const string reason)
-   {
-      if(idx < 0 || idx >= ArraySize(m_positions)) return;
-
-      SPosition pos = m_positions[idx];
-      if(lots >= pos.Volume) { ClosePosition(idx, price, reason); return; }
-
-      double pnl = (price - pos.EntryPrice) * pos.Direction * lots * GetTickValue();
-      double net_pnl = pnl; // 부분청산은 스왑/수수료 비례 배분 생략 (단순화)
-
-      m_positions[idx].Volume -= lots;
-      m_positions[idx].RealizedPnl += net_pnl;
-
-      if(m_logger != NULL)
-         m_logger.LogEvent(EVT_EXIT, m_cfg.Symbol, m_cfg.Magic, pos.Ticket, pos.Direction, price, lots,
-                        pos.StopLoss, 0, net_pnl, 0, 0,
-                        AccountInfoDouble(ACCOUNT_EQUITY), AccountInfoDouble(ACCOUNT_BALANCE),
-                        AccountInfoDouble(ACCOUNT_MARGIN), AccountInfoDouble(ACCOUNT_MARGIN_FREE),
-                        StringFormat("%s partial %s reason=%s lots=%.2f remain=%.2f", pos.Regime, pos.Tag, reason, lots, m_positions[idx].Volume));
-   }
-
-   //--- 스왑 3배 적용 (수요일)
-   void ApplySwapTriple()
-   {
+      double unrealized = 0;
       for(int i = 0; i < ArraySize(m_positions); i++)
       {
          SPosition pos = m_positions[i];
-         double swap_per_lot = GetSwapPerLot(pos.Direction);
-         double swap = swap_per_lot * pos.Volume * 3; // 3배
-         m_positions[i].SwapAccum += swap;
-         // 에쿼티 반영 (시뮬)
+         double profit = 0;
+         if(!OrderCalcProfit(Side(pos.Direction), m_cfg.Symbol, pos.Volume,
+                             pos.EntryPrice, ExitFill(pos.Direction), profit))
+         {
+            Log(EVT_ERROR, "mark_profit_failed", pos.Ticket);
+            return false;
+         }
+         unrealized += profit + pos.SwapAccum;
       }
-      if(m_logger != NULL)
-         m_logger.Info("Triple swap applied", StringFormat("positions=%d", ArraySize(m_positions)));
-   }
-
-   //--- 헬퍼: 최고가/최저가 (최근 N봉, 현재 봉 제외)
-   double HighestHigh(int period)
-   {
-      double hh = -DBL_MAX;
-      for(int i = 1; i <= period; i++)
+      m_equity = m_balance + unrealized;
+      m_peak_equity = MathMax(m_peak_equity, m_equity);
+      if(!m_mdd_halted && m_equity <= m_peak_equity * (1.0 - m_cfg.MaxEquityDrawdownPct / 100.0))
       {
-         double h = iHigh(m_cfg.Symbol, m_cfg.Timeframe, i);
-         if(h > hh) hh = h;
+         m_mdd_halted = true;
+         Log(EVT_RISK_BLOCK, "max_drawdown");
       }
-      return hh;
-   }
-
-   double LowestLow(int period)
-   {
-      double ll = DBL_MAX;
-      for(int i = 1; i <= period; i++)
+      if(!m_day_blocked && m_equity <= m_day_start_equity * (1.0 - m_cfg.MaxDailyLossPct / 100.0))
       {
-         double l = iLow(m_cfg.Symbol, m_cfg.Timeframe, i);
-         if(l < ll) ll = l;
+         m_day_blocked = true;
+         Log(EVT_RISK_BLOCK, "daily_loss");
       }
-      return ll;
+      return true;
    }
 
-   //--- 헬퍼: 틱 가치
-   double GetTickValue()
+   void CheckDayChange()
    {
-      return SymbolInfoDouble(m_cfg.Symbol, SYMBOL_TRADE_TICK_VALUE);
+      MqlDateTime stamp;
+      TimeToStruct(m_tick.time, stamp);
+      stamp.hour = 0;
+      stamp.min = 0;
+      stamp.sec = 0;
+      datetime day = StructToTime(stamp);
+      if(day <= m_day)
+         return;
+      if(m_day == 0)
+      {
+         m_day = day;
+         return;
+      }
+
+      // The last mark before rollover is the baseline for the new risk day.
+      m_day_start_equity = m_equity;
+      m_day_blocked = false;
+      for(datetime rollover = m_day + 86400; rollover <= day; rollover += 86400)
+      {
+         TimeToStruct(rollover, stamp);
+         if(stamp.day_of_week == 0 || stamp.day_of_week == 6 || !m_swap_points)
+            continue;
+         double multiplier = stamp.day_of_week == m_cfg.SwapTripleWeekday ? 3.0 : 1.0;
+         for(int i = 0; i < ArraySize(m_positions); i++)
+         {
+            SPosition pos = m_positions[i];
+            double points = SymbolInfoDouble(m_cfg.Symbol, pos.Direction > 0 ? SYMBOL_SWAP_LONG : SYMBOL_SWAP_SHORT);
+            double quote = ExitQuote(pos.Direction);
+            double swap = 0;
+            if(points == 0)
+               continue;
+            if(!OrderCalcProfit(Side(pos.Direction), m_cfg.Symbol, pos.Volume, quote,
+                                quote + pos.Direction * points * multiplier * m_point, swap))
+            {
+               m_log_failed = true;
+               Log(EVT_ERROR, "swap_conversion_failed", pos.Ticket);
+               continue;
+            }
+            m_positions[i].SwapAccum += swap;
+            Log(EVT_SWAP, "modeled_server_midnight", pos.Ticket, pos.Direction, 0, pos.Volume, 0, 0, 0, swap);
+         }
+      }
+      m_day = day;
    }
 
-   //--- 헬퍼: 필요 마진
-   double GetMarginRequired(double lots, double price)
+   // Apply missed bars to indicator state, but never emit historical orders.
+   bool UpdateReelIndicators(const datetime closed_time)
    {
+      if(m_indicator_time == closed_time) return m_reel.Ready();
+      int available = Bars(m_cfg.Symbol, m_cfg.Timeframe) - 1;
+      int limit = (int)TerminalInfoInteger(TERMINAL_MAXBARS) - 1;
+      int count = (int)MathMin(available, limit);
+      bool reseed = true;
+      if(m_indicator_time > 0)
+      {
+         int shift = iBarShift(m_cfg.Symbol, m_cfg.Timeframe, m_indicator_time, true);
+         if(shift >= 2 && shift <= count + 1)
+         {
+            count = shift - 1;
+            reseed = false;
+         }
+      }
+      MqlRates history[];
+      if(count < 1 || CopyRates(m_cfg.Symbol, m_cfg.Timeframe, 1, count, history) != count ||
+         history[count-1].time != closed_time)
+         return false;
+      if(reseed) m_reel.Reset();
+      for(int i=0;i<count;i++)
+         m_reel.Update(history[i].high,history[i].low,history[i].close);
+      m_indicator_time=closed_time;
+      return m_reel.Ready();
+   }
+
+   bool ReadEntryInputs(MqlRates &closed, double &upper, double &lower,
+                        double &adx, double &adx_prev, double &atr)
+   {
+      int count = m_cfg.TrendLookback + 1;
+      MqlRates rates[];
+      ArraySetAsSeries(rates, true);
+      if(CopyRates(m_cfg.Symbol, m_cfg.Timeframe, 1, count, rates) != count)
+         return false;
+
+      closed = rates[0];
+      upper = rates[1].high;
+      lower = rates[1].low;
+      // rates[0] is the signal candle, and the range begins one candle earlier.
+      for(int i = 2; i < count; i++)
+      {
+         upper = MathMax(upper, rates[i].high);
+         lower = MathMin(lower, rates[i].low);
+      }
+      if(m_cfg.Profile!=PHASE8H_TREND)
+      {
+         if(!UpdateReelIndicators(closed.time)) return false;
+         atr=m_reel.atr;
+         adx=m_reel.adx;
+         return true;
+      }
+      double adx_values[];
+      ArraySetAsSeries(adx_values, true);
+      double atr_value[1];
+      if(CopyBuffer(m_handle_adx, 0, 1, 2, adx_values) != 2 ||
+         CopyBuffer(m_handle_atr, 0, 1, 1, atr_value) != 1)
+         return false;
+
+      adx = adx_values[0];
+      adx_prev = adx_values[1];
+      atr = atr_value[0];
+      return MathIsValidNumber(adx) && MathIsValidNumber(adx_prev) &&
+             MathIsValidNumber(atr) && adx != EMPTY_VALUE &&
+             adx_prev != EMPTY_VALUE && atr != EMPTY_VALUE && atr > 0;
+   }
+
+   void OpenPosition(const int direction, const double signal_price,
+                     const double boundary=0, const int grid_level=-1)
+   {
+      long ticket = m_next_ticket++;
+      double quote = direction > 0 ? m_tick.ask : m_tick.bid;
+      bool grid = grid_level >= 0;
+      bool reel = m_cfg.Profile != PHASE8H_TREND;
+      string cause = "breakout_close";
+      if(reel) cause = grid ? StringFormat("grid_level_%d",grid_level+1) : (direction>0 ? "BO_L" : "BO_S");
+      double level_price = reel && !grid ? PriceToTick(boundary) : signal_price;
+      Log(EVT_SIGNAL, cause, ticket, direction, level_price);
+      if(m_day_blocked || m_mdd_halted || m_log_failed || ArraySize(m_positions) >= m_cfg.MaxPositions)
+      {
+         Log(EVT_RISK_BLOCK, "entry_blocked", ticket, direction);
+         return;
+      }
+
+      double entry = FillPrice(quote, direction);
+      double stop=0, target=0, requested=0;
+      if(reel)
+      {
+         if(!grid)
+         {
+            double anchor=PriceToTick(boundary);
+            stop=PriceToTick(anchor-direction*0.8*m_atr);
+            target=PriceToTick(anchor+direction*m_atr);
+            // A next-tick market fill outside the bracket has no defined video execution.
+            if(stop<=0 || direction*(ExitQuote(direction)-stop)<=0 ||
+               direction*(target-entry)<=0)
+            {
+               Log(EVT_RISK_BLOCK,"reel_gap_outside_bracket",ticket,direction);
+               return;
+            }
+         }
+         double base=m_cfg.BaseLot;
+         if(m_cfg.AutoLot)
+            base*=m_balance/(m_cfg.ReferenceBalance>0 ? m_cfg.ReferenceBalance : 50000.0);
+         requested=MathMax(m_lot_min,base)*ReelLotMultiplier(grid ? grid_level : 0);
+         requested=MathRound(requested/m_lot_step)*m_lot_step;
+      }
+      else
+      {
+         stop=PriceToTick(entry-direction*m_atr*m_cfg.TrendAtrStopMult);
+         double loss_at_stop=0;
+         if(stop<=0 || direction*(entry-stop)<=0 ||
+            !OrderCalcProfit(Side(direction),m_cfg.Symbol,1.0,entry,FillPrice(stop,-direction),loss_at_stop) ||
+            loss_at_stop>=0)
+         {
+            Log(EVT_ERROR,"stop_profit_calculation_failed",ticket,direction);
+            return;
+         }
+         double sizing_equity=m_cfg.Compounding ? m_equity : m_cfg.InitialBalance;
+         double risk_cash=MathMin(sizing_equity,m_equity)*m_cfg.RiskPerTradePct/100.0;
+         requested=risk_cash/(-loss_at_stop+m_cfg.CommissionPerLot);
+      }
+      double capacity = m_lot_max;
+      if(m_lot_limit > 0)
+      {
+         double open_lots = 0;
+         for(int i = 0; i < ArraySize(m_positions); i++)
+            if(m_positions[i].Direction == direction)
+               open_lots += m_positions[i].Volume;
+         capacity = MathMin(capacity, MathMax(0, m_lot_limit - open_lots));
+      }
+      double lots = LotFloor(MathMin(capacity, requested));
+      if(lots < m_lot_min)
+      {
+         Log(EVT_RISK_BLOCK, "below_minimum_volume", ticket, direction);
+         return;
+      }
+
       double margin = 0;
-      OrderCalcMargin(ORDER_TYPE_BUY, m_cfg.Symbol, lots, price, margin);
-      return margin;
+      if(!OrderCalcMargin(Side(direction), m_cfg.Symbol, lots, entry, margin) || margin <= 0)
+      {
+         Log(EVT_ERROR, "margin_calculation_failed", ticket, direction);
+         return;
+      }
+      // Use the broker margin as a floor. A lower configured leverage raises the model margin.
+      margin *= MathMax(1.0, (double)m_account_leverage / m_cfg.Leverage);
+      double commission = lots * m_cfg.CommissionPerLot;
+      if(margin + commission > (m_equity - m_margin) * 0.9)
+      {
+         Log(EVT_RISK_BLOCK, "insufficient_virtual_margin", ticket, direction);
+         return;
+      }
+
+      SPosition pos;
+      pos.Grid = grid;
+      pos.Ticket = ticket;
+      pos.Direction = direction;
+      pos.Volume = lots;
+      pos.EntryPrice = entry;
+      pos.StopLoss = stop;
+      pos.Tp1Price = reel ? target : PriceToTick(entry + direction * m_atr * m_cfg.TrendTp1RMult);
+      pos.Tp2Price = reel ? 0 : PriceToTick(entry + direction * m_atr * m_cfg.TrendTp2RMult);
+      pos.EntryBarIndex = m_bar_index;
+      pos.ExtremePrice = ExitQuote(direction);
+      pos.Tp1Taken = false;
+      pos.SwapAccum = 0;
+      pos.CommissionRemaining = commission;
+      pos.MarginRemaining = margin;
+      int index = ArraySize(m_positions);
+      if(ArrayResize(m_positions, index + 1) != index + 1)
+      {
+         Log(EVT_ERROR, "position_allocation_failed", ticket, direction);
+         return;
+      }
+      m_positions[index] = pos;
+      m_balance -= commission;
+      m_equity -= commission;
+      m_margin += margin;
+      MarkEquity();
+      Log(EVT_FILL, "simulated_entry", ticket, direction, entry, lots, stop,
+          pos.Tp1Price, 0, 0, commission, quote);
    }
 
-   //--- 헬퍼: 스왑 (포인트 → 화폐)
-   double GetSwapPerLot(int direction)
+   bool ClosePosition(const int index, const double volume, const string reason, const double basket_target=0)
    {
-      // MT5: SWAP_LONG/SHORT는 포인트 단위
-      double swap_pts = (direction > 0) ? SymbolInfoDouble(m_cfg.Symbol, SYMBOL_SWAP_LONG)
-                                        : SymbolInfoDouble(m_cfg.Symbol, SYMBOL_SWAP_SHORT);
-      return swap_pts * SymbolInfoDouble(m_cfg.Symbol, SYMBOL_TRADE_TICK_VALUE);
+      SPosition pos = m_positions[index];
+      double quote = ExitQuote(pos.Direction);
+      double fill = ExitFill(pos.Direction);
+      if(reason=="BO_TP")
+         fill=pos.Direction>0 ? MathMax(pos.Tp1Price,fill) : MathMin(pos.Tp1Price,fill);
+      double gross = 0;
+      if(!OrderCalcProfit(Side(pos.Direction), m_cfg.Symbol, volume, pos.EntryPrice, fill, gross))
+      {
+         Log(EVT_ERROR, "exit_profit_calculation_failed", pos.Ticket);
+         return false;
+      }
+
+      double fraction = volume / pos.Volume;
+      double swap = pos.SwapAccum * fraction;
+      double commission = pos.CommissionRemaining * fraction;
+      double margin = pos.MarginRemaining * fraction;
+      m_balance += gross + swap;
+      m_margin = MathMax(0, m_margin - margin);
+      if(volume >= pos.Volume - m_lot_step * 1e-6)
+         ArrayRemove(m_positions, index, 1);
+      else
+      {
+         m_positions[index].Volume = NormalizeDouble(pos.Volume - volume, 8);
+         m_positions[index].SwapAccum -= swap;
+         m_positions[index].CommissionRemaining -= commission;
+         m_positions[index].MarginRemaining -= margin;
+      }
+      MarkEquity();
+      double target = (reason == "TP1" || reason == "BO_TP") ? pos.Tp1Price : (reason == "TP2" ? pos.Tp2Price : basket_target);
+      Log(EVT_EXIT, reason, pos.Ticket, pos.Direction, fill, volume, pos.StopLoss,
+          target, gross, swap, commission, quote);
+      return true;
    }
 
-   //--- 통계 조회
-   int GetOpenPositions() const { return ArraySize(m_positions); }
-   int GetSignalsGenerated() const { return m_signals_generated; }
-   int GetOrdersSent() const { return m_orders_sent; }
-   int GetFills() const { return m_fills; }
-   bool IsMddHalted() const { return m_mdd_halted; }
-   bool IsDayBlocked() const { return m_day_blocked; }
+   void GridStats(const int direction, SReelBasket &basket)
+   {
+      ZeroMemory(basket);
+      for(int i = 0; i < ArraySize(m_positions); i++)
+      {
+         SPosition pos = m_positions[i];
+         if(pos.Grid && pos.Direction == direction)
+            basket.Add(pos.EntryPrice, pos.Volume);
+      }
+   }
+
+   void ManageBasket(const int direction, double &exit_target)
+   {
+      SReelBasket basket;
+      GridStats(direction, basket);
+      if(basket.count == 0)
+      {
+         exit_target = 0;
+         return;
+      }
+      if(exit_target == 0)
+      {
+         double target = basket.Target(direction, m_cfg.BasketDistance);
+         if(direction * (ExitQuote(direction) - target) < 0) return;
+         exit_target = target;
+         Log(EVT_REEL_STATE, "basket_trigger", 0, direction, basket.mean, basket.lots, 0, target);
+      }
+      // Latch the original decision across failed exits, even if the remaining mean changes.
+      bool pending = false;
+      for(int i = ArraySize(m_positions)-1; i >= 0; i--)
+      {
+         if(m_positions[i].Grid && m_positions[i].Direction == direction &&
+            !ClosePosition(i, m_positions[i].Volume, "BASKET_TARGET", exit_target))
+            pending = true;
+      }
+      if(!pending) exit_target = 0;
+   }
+
+   bool ReelSessionOpen()
+   {
+      if(!m_cfg.UseSession) return true;
+      // Subtract the opening hour so the post-midnight interval belongs to the opening day.
+      MqlDateTime session;
+      TimeToStruct(m_tick.time+(540-m_cfg.ServerUtcMinutes)*60-9*3600,session);
+      return session.day_of_week>=1 && session.day_of_week<=5 &&
+             session.hour<m_cfg.SessionEnd-9;
+   }
+
+   void ReelEntry(const MqlRates &bar,const double upper,const double lower)
+   {
+      int direction=m_reel.Breakout(bar.high,bar.low,bar.close,upper,lower,m_cfg.UseWicks);
+      if(direction!=0)
+      {
+         if(ReelSessionOpen()) OpenPosition(direction,bar.close,direction>0 ? upper : lower);
+         return;
+      }
+      if(m_cfg.Profile!=REEL_GRID_REPLAY) return;
+      int touch=0;
+      if(m_center>0)
+         touch=ReelGridTouch(bar.high,bar.low,PriceToTick(m_center+m_spacing),PriceToTick(m_center-m_spacing));
+      if(m_center>0 && touch==0) return;
+      double previous_spacing=m_spacing;
+      m_center=PriceToTick(bar.close);
+      m_spacing=MathMax(m_cfg.GridATR*m_atr,2*m_tick_size);
+      Log(EVT_REEL_STATE,StringFormat("grid_center spacing=%g",m_spacing),0,touch,m_center);
+      if(touch==0 || !ReelSessionOpen() || (touch>0 ? m_exit_long : m_exit_short)!=0) return;
+      SReelBasket basket;
+      GridStats(touch,basket);
+      int level=basket.count;
+      double entry=FillPrice(touch>0 ? m_tick.ask : m_tick.bid,touch);
+      if(level<m_cfg.Layers && (level==0 || touch*(basket.last-entry)>=previous_spacing))
+         OpenPosition(touch,bar.close,0,level);
+   }
+
+   void ManagePositions()
+   {
+      if(m_cfg.Profile==REEL_GRID_REPLAY)
+      {
+         ManageBasket(1,m_exit_long);
+         ManageBasket(-1,m_exit_short);
+      }
+      for(int i = ArraySize(m_positions) - 1; i >= 0; i--)
+      {
+         SPosition pos = m_positions[i];
+         if(pos.Grid) continue;
+         int direction = pos.Direction;
+         double quote = ExitQuote(direction);
+         if(direction * (quote - pos.StopLoss) <= 0)
+         {
+            ClosePosition(i, pos.Volume, "STOP");
+            continue;
+         }
+         if(m_cfg.Profile!=PHASE8H_TREND)
+         {
+            if(direction*(quote-pos.Tp1Price)>=0) ClosePosition(i,pos.Volume,"BO_TP");
+            continue;
+         }
+         if(m_bar_index - pos.EntryBarIndex >= m_cfg.TrendMaxHoldBars)
+         {
+            ClosePosition(i, pos.Volume, "MAX_HOLD");
+            continue;
+         }
+         if(!pos.Tp1Taken && direction * (quote - pos.Tp1Price) >= 0)
+         {
+            double partial = LotFloor(pos.Volume * m_cfg.TrendTp1Ratio);
+            if(partial >= m_lot_min && pos.Volume - partial + m_lot_step * 1e-6 >= m_lot_min)
+            {
+               if(!ClosePosition(i, partial, "TP1"))
+                  continue;
+               m_positions[i].Tp1Taken = true;
+               m_positions[i].StopLoss = direction > 0 ? MathMax(pos.StopLoss, pos.EntryPrice)
+                                                       : MathMin(pos.StopLoss, pos.EntryPrice);
+            }
+         }
+
+         // A minimum-size position cannot split at TP1 and exits whole at TP2.
+         if(direction * (quote - pos.Tp2Price) >= 0)
+         {
+            ClosePosition(i, m_positions[i].Volume, "TP2");
+            continue;
+         }
+         m_positions[i].ExtremePrice = direction > 0 ? MathMax(pos.ExtremePrice, quote)
+                                                     : MathMin(pos.ExtremePrice, quote);
+         if(m_positions[i].Tp1Taken && m_atr > 0)
+         {
+            double trail = PriceToTick(m_positions[i].ExtremePrice - direction * m_atr * m_cfg.TrendTrailingMult);
+            if(trail > 0 && direction * (trail - m_positions[i].StopLoss) > 0)
+               m_positions[i].StopLoss = trail;
+         }
+      }
+   }
+
+public:
+   CEngine(const SConfig &cfg)
+   {
+      m_cfg = cfg;
+      m_indicator_time=0;
+      m_center=0; m_spacing=0;
+      m_exit_long=0; m_exit_short=0;
+      m_next_ticket = 1;
+      m_handle_adx = INVALID_HANDLE;
+      m_handle_atr = INVALID_HANDLE;
+      m_last_bar_time = 0;
+      m_day = 0;
+      m_bar_index = 0;
+      m_atr = 0;
+      m_balance = cfg.InitialBalance;
+      m_equity = m_balance;
+      m_margin = 0;
+      m_day_start_equity = m_balance;
+      m_peak_equity = m_balance;
+      m_day_blocked = false;
+      m_mdd_halted = false;
+      m_ready = false;
+      m_log_failed = false;
+      ZeroMemory(m_tick);
+   }
+
+   ~CEngine()
+   {
+      if(m_ready && m_tick.time > 0)
+         Log(EVT_END, "run_finished");
+      if(m_handle_adx != INVALID_HANDLE)
+         IndicatorRelease(m_handle_adx);
+      if(m_handle_atr != INVALID_HANDLE)
+         IndicatorRelease(m_handle_atr);
+   }
+
+   bool Init()
+   {
+      if(m_cfg.Profile!=PHASE8H_TREND &&
+         (m_cfg.BaseLot<=0 ||
+          (m_cfg.Profile==REEL_GRID_REPLAY && (m_cfg.Layers<1 || m_cfg.Layers>14 ||
+           m_cfg.GridATR<=0 || m_cfg.BasketDistance<=0)) ||
+          (m_cfg.UseSession && ((m_cfg.SessionEnd!=23 && m_cfg.SessionEnd!=25) ||
+           MathAbs(m_cfg.ServerUtcMinutes)>14*60))))
+         return false;
+      if(m_cfg.Profile==REEL_GRID_REPLAY && !MQLInfoInteger(MQL_TESTER))
+      {
+         Print("Reel basket reconstruction requires Strategy Tester.");
+         return false;
+      }
+      if(!m_cfg.DryRun || m_cfg.Symbol != _Symbol || m_cfg.Timeframe != _Period ||
+         m_cfg.InitialBalance <= 0 ||
+         m_cfg.MaxDailyLossPct <= 0 || m_cfg.MaxDailyLossPct > 100 ||
+         m_cfg.MaxEquityDrawdownPct <= 0 || m_cfg.MaxEquityDrawdownPct > 100 ||
+         m_cfg.MaxPositions <= 0 || m_cfg.Leverage <= 0 ||
+         m_cfg.TrendLookback < 1 ||
+         (m_cfg.Profile==PHASE8H_TREND && (m_cfg.RiskPerTradePct <= 0 || m_cfg.RiskPerTradePct > 100 ||
+         m_cfg.AdxPeriod <= 0 || m_cfg.AtrMin < 0 || m_cfg.AtrMax < m_cfg.AtrMin ||
+         m_cfg.TrendAtrStopMult <= 0 ||
+         m_cfg.TrendTrailingMult <= 0 || m_cfg.TrendTp1RMult <= 0 ||
+         m_cfg.TrendTp2RMult <= m_cfg.TrendTp1RMult ||
+         m_cfg.TrendTp1Ratio <= 0 || m_cfg.TrendTp1Ratio >= 1 || m_cfg.TrendMaxHoldBars <= 0)) ||
+         m_cfg.SlippagePoints < 0 || m_cfg.CommissionPerLot < 0 ||
+         m_cfg.SwapTripleWeekday < 1 || m_cfg.SwapTripleWeekday > 5)
+      {
+         Print("Invalid paper configuration: use DRY_RUN and match the chart/tester symbol and timeframe.");
+         return false;
+      }
+
+      m_point = SymbolInfoDouble(m_cfg.Symbol, SYMBOL_POINT);
+      m_tick_size = SymbolInfoDouble(m_cfg.Symbol, SYMBOL_TRADE_TICK_SIZE);
+      m_lot_step = SymbolInfoDouble(m_cfg.Symbol, SYMBOL_VOLUME_STEP);
+      m_account_leverage = AccountInfoInteger(ACCOUNT_LEVERAGE);
+      if(m_point <= 0 || m_tick_size <= 0 || m_lot_step <= 0 || m_account_leverage <= 0 ||
+         m_cfg.VolumeMin <= 0 || m_cfg.VolumeMax < m_cfg.VolumeMin ||
+         m_cfg.VolumeStep < m_lot_step - 1e-8 ||
+         MathAbs(m_cfg.VolumeStep / m_lot_step - MathRound(m_cfg.VolumeStep / m_lot_step)) > 1e-6)
+      {
+         Print("Invalid symbol specification or configured volume increment.");
+         return false;
+      }
+      m_lot_step = m_cfg.VolumeStep;
+      double broker_min = SymbolInfoDouble(m_cfg.Symbol, SYMBOL_VOLUME_MIN);
+      double broker_max = SymbolInfoDouble(m_cfg.Symbol, SYMBOL_VOLUME_MAX);
+      m_lot_min = MathMax(m_cfg.VolumeMin, broker_min);
+      m_lot_max = MathMin(m_cfg.VolumeMax, broker_max);
+      m_lot_limit = SymbolInfoDouble(m_cfg.Symbol, SYMBOL_VOLUME_LIMIT);
+      if(broker_min <= 0 || broker_max < broker_min || LotFloor(m_lot_max) < m_lot_min)
+         return false;
+
+      long swap_mode = SymbolInfoInteger(m_cfg.Symbol, SYMBOL_SWAP_MODE);
+      m_swap_points = swap_mode == SYMBOL_SWAP_MODE_POINTS;
+      if(swap_mode != SYMBOL_SWAP_MODE_DISABLED && !m_swap_points &&
+         (SymbolInfoDouble(m_cfg.Symbol, SYMBOL_SWAP_LONG) != 0 || SymbolInfoDouble(m_cfg.Symbol, SYMBOL_SWAP_SHORT) != 0))
+      {
+         Print("This simulator supports disabled or points-based swaps.");
+         return false;
+      }
+
+      if(m_cfg.Profile==PHASE8H_TREND)
+      {
+         m_handle_adx = iADX(m_cfg.Symbol, m_cfg.Timeframe, m_cfg.AdxPeriod);
+         m_handle_atr = iATR(m_cfg.Symbol, m_cfg.Timeframe, 14);
+         if(m_handle_adx == INVALID_HANDLE || m_handle_atr == INVALID_HANDLE)
+         {
+            Print("Indicator initialization failed: ", GetLastError());
+            return false;
+         }
+      }
+      string profile=m_cfg.Profile==PHASE8H_TREND ? "phase8h_relaxed_trend" : EnumToString(m_cfg.Profile);
+      m_ready = m_logger.Init(m_cfg.Symbol,m_cfg.Magic,profile);
+      return m_ready;
+   }
+
+   void OnTick()
+   {
+      if(!SymbolInfoTick(m_cfg.Symbol, m_tick) || m_tick.time <= 0 ||
+         m_tick.bid <= 0 || m_tick.ask < m_tick.bid)
+         return;
+      datetime bar_time = iTime(m_cfg.Symbol, m_cfg.Timeframe, 0);
+      if(m_day == 0)
+      {
+         string inputs = StringFormat(
+            "tf=%s lookback=%d adx_period=%d adx=%.4f adx_prev=%.4f atr=[%.4f,%.4f] sl=%.4f trail=%.4f tp1=%.4f tp1_ratio=%.4f tp2=%.4f max_hold=%d risk=%.4f day_loss=%.4f mdd=%.4f max_positions=%d compounding=%d volume=[%.8f,%.8f,%.8f] leverage=%d commission=%.4f slip_points=%.4f triple_day=%d",
+            EnumToString(m_cfg.Timeframe), m_cfg.TrendLookback, m_cfg.AdxPeriod, m_cfg.AdxThreshold,
+            m_cfg.AdxPersistence, m_cfg.AtrMin, m_cfg.AtrMax, m_cfg.TrendAtrStopMult,
+            m_cfg.TrendTrailingMult, m_cfg.TrendTp1RMult, m_cfg.TrendTp1Ratio,
+            m_cfg.TrendTp2RMult, m_cfg.TrendMaxHoldBars, m_cfg.RiskPerTradePct, m_cfg.MaxDailyLossPct,
+            m_cfg.MaxEquityDrawdownPct, m_cfg.MaxPositions, (int)m_cfg.Compounding,
+            m_lot_min, m_lot_max, m_lot_step, m_cfg.Leverage,
+            m_cfg.CommissionPerLot, m_cfg.SlippagePoints, m_cfg.SwapTripleWeekday);
+         if(m_cfg.Profile!=PHASE8H_TREND)
+            inputs=StringFormat("tf=%s N=%d wick=%d ema=20/50 adx=14/14/20 atr=14 sl=0.8 tp=1 grid_k=%g layers=%d basket=%g base_lot=%g auto_lot=%d ref_balance=%g session=%d end_jst=%d server_utc_min=%d cap=%d day_loss=%g mdd=%g",
+                       EnumToString(m_cfg.Timeframe),m_cfg.TrendLookback,(int)m_cfg.UseWicks,m_cfg.GridATR,
+                       m_cfg.Layers,m_cfg.BasketDistance,m_cfg.BaseLot,(int)m_cfg.AutoLot,m_cfg.ReferenceBalance,
+                       (int)m_cfg.UseSession,m_cfg.SessionEnd,m_cfg.ServerUtcMinutes,m_cfg.MaxPositions,
+                       m_cfg.MaxDailyLossPct,m_cfg.MaxEquityDrawdownPct);
+         Log(EVT_START, inputs);
+      }
+      CheckDayChange();
+      if(m_last_bar_time == 0)
+      {
+         // Attaching during a candle does not execute the preceding signal late.
+         m_last_bar_time = bar_time;
+         return;
+      }
+      bool new_bar = bar_time > m_last_bar_time;
+      MqlRates closed;
+      double upper = 0, lower = 0, adx = 0, adx_prev = 0, atr = 0;
+      bool entry_data = new_bar && ReadEntryInputs(closed, upper, lower, adx, adx_prev, atr);
+      if(new_bar)
+      {
+         m_bar_index++;
+         m_last_bar_time = bar_time;
+         if(!entry_data)
+         {
+            if(ArraySize(m_positions) > 0) Log(EVT_ERROR, "closed_bar_indicators_unavailable");
+            else if(m_cfg.Profile != PHASE8H_TREND) Log(EVT_REEL_STATE, "waiting_for_closed_history");
+         }
+      }
+      if(entry_data)
+         m_atr = atr;
+
+      // Manage active positions on each tick, even if entry data or risk limits block trading.
+      ManagePositions();
+      bool marked = MarkEquity();
+      if(new_bar && marked)
+         Log(EVT_DAILY, "bar_snapshot");
+      if(!entry_data || !marked) return;
+      if(m_cfg.Profile!=PHASE8H_TREND)
+      {
+         ReelEntry(closed,upper,lower);
+         return;
+      }
+      if(atr < m_cfg.AtrMin || atr > m_cfg.AtrMax ||
+         adx < m_cfg.AdxThreshold || adx_prev < m_cfg.AdxPersistence)
+         return;
+
+      int direction = closed.close > upper ? 1 : (closed.close < lower ? -1 : 0);
+      if(direction != 0)
+         OpenPosition(direction, closed.close);
+   }
 };
+
+#endif

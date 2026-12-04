@@ -1,0 +1,17 @@
+risk:
+  max_position_pct_equity: 0.05
+  max_daily_loss_pct: 0.01
+  max_concurrent_positions: 1
+lot_sizing:
+  reference_balance: 10000
+  base_lot_per_ref: 0.01
+  initial_lot: 0.01
+  max_levels: 2
+backtest:
+  initial_equity: 10000
+  commission_per_lot: 0
+  slippage_ticks: 0
+session:
+  start_hour: 0
+  end_hour: 23
+  exclude_weekends: false

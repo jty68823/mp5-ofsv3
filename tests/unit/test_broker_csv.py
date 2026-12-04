@@ -73,3 +73,16 @@ def test_candle_gaps_clean_series():
                       open=1, high=2, low=0.5, close=1.5, tick_volume=1, avg_spread=0.3)
                for i in range(5)]
     assert candle_gaps(candles, 15) == []
+
+
+def test_processed_csv_with_iso_date(tmp_path):
+    path = tmp_path / "GOLD_M15.csv"
+    path.write_text(
+        "open_time,open,high,low,close,tick_volume,avg_spread_points\n"
+        "2026-01-02 08:00:00,4380.64,4380.90,4373.73,4375.03,2179,30.0\n",
+        encoding="utf-8",
+    )
+    meta, candles = load_broker_csv(path)
+    assert meta == {}
+    assert candles[0].open_time == dt.datetime(2026, 1, 2, 8)
+    assert candles[0].avg_spread == 30.0

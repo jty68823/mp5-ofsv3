@@ -1,0 +1,198 @@
+# OFSV3 트레이딩 룰 - 파라미터 확정 버전 (백테스트용)
+# 출처: 영상 분석(frame_analysis.json) + 알고리즘 명세(algorithm_spec.md) + 일반적인 OFSV3 설정
+# 상태: 실전 검증 전 파라미터 추정치
+
+metadata:
+  source: "video_analysis_2026-11-29"
+  status: "estimated_for_backtest"
+  confidence: "medium"
+  note: "미확인 파라미터는 영상 단서와 일반적인 OFSV3 관행으로 추정. 실전 적용 전 워크포워드 최적화 필요."
+
+# 1. 돌파 전략 파라미터 (릴 9, 6, 8, 2에서 확인)
+breakout:
+  # ADX 설정 - 영상에서 직접 확인됨 (릴 9 원본 0.00초)
+  adx_length: 14
+  adx_smoothing: 14
+  adx_threshold: 15.0  # 백테스트용 완화 (원본 20.0)
+
+  # EMA 설정 - 영상에서 직접 확인됨
+  ema_fast: 20
+  ema_slow: 50
+
+  # 돌파 기준 봉 수 (N) - 영상에서 미확인. 일반적인 돌파 전략: 20봉
+  breakout_length: 20
+
+  # ATR 설정 - 영상에서 호출부 확인됨 (ATR(14))
+  atr_period: 14
+
+  # TP/SL 배수 - 영상에서 기본값 확인됨 (릴 9)
+  tp_atr_multiplier: 1.0
+  sl_atr_multiplier: 0.8
+
+  # 방향 조건의 나머지 부분 - 영상에서 잘려서 미확인
+  # 일반적인 구현: 직전 봉 종가가 범위 상단/하단을 돌파
+  remaining_long_condition: "close > range_high"   # 추정: 종가 기준 상단 돌파
+  remaining_short_condition: "close < range_low"   # 추정: 종가 기준 하단 돌파
+
+  # 기준 가격 계산 - 영상에서 basketCenter = round(range_high/low)로 확인
+  reference_price_method: "range_extreme_rounded"
+
+  # 수량 기본값 - 영상에서 qtyPerOrder = 1.0 확인 (코드 기본값, 실전값 아님)
+  qty_per_order: 1.0
+
+# 2. 그리드/피라미딩 파라미터 (릴 9, 2, 6, 3에서 확인)
+grid:
+  # 그리드 간격 ATR 배수 - 영상 미확인. 일반적: 0.5~1.0
+  atr_multiplier: 0.5
+
+  # 한 쪽 최대 레벨 수 - 영상 미확인. 릴 3 교육 예시에서 A형 4단계, B형 7단계
+  levels_per_side: 5
+
+  # 그리드 재설정 조건 - 영상에서 확인: 터치 발생 & 돌파 없음
+  reset_on_touch_without_breakout: true
+
+  # 그리드 중심 가격 재계산 - 영상에서 확인: 반올림한 종가 중심
+  recenter_on_reset: true
+
+  # 최소 간격 (틱 단위) - 영상에서 max(ATR*mult, 2*tick) 확인
+  min_spacing_ticks: 2
+
+# 3. 자동 로트/자금관리 모듈 (릴 7에서 확인)
+lot_sizing:
+  # 참조 잔고 - 영상에서 fallback 50000 확인
+  reference_balance: 50000
+  reference_balance_fallback: 50000
+
+  # 기본 로트 (자동 로트 OFF 시) - 영상에서 initial_lot 변수 확인, 값 미확인
+  initial_lot: 0.01
+
+  # 자동 로트 ON 시 단위 로트 - 영상에서 base_lot_per_ref 변수 확인, 값 미확인
+  # 실전 추정: 0.01 per 50000 balance
+  base_lot_per_ref: 0.01
+
+  # 피보나치 배수 배열 - 영상에서 직접 확인 (릴 7)
+  level_multipliers:
+    - 1
+    - 2
+    - 3
+    - 5
+    - 8
+    - 13
+    - 21
+    - 34
+    - 55
+    - 89
+    - 144
+    - 233
+    - 377
+    - 610
+
+  # 최대 피라미딩 레벨 - 영상 미확인. 배열 길이 14, 실전은 더 낮을 것
+  max_levels: 8
+
+  # 증거금 상한 비율 - 릴 3 교육 화면에서 70% 확인
+  margin_cap_fraction: 0.7
+
+  # 로트 정규화 - 영상에서 round to volume step + clamp 확인
+  normalize_to_volume_step: true
+
+# 4. 세션/시간 필터 (릴 2,6,7,8,9,10,11,12 소개 자막에서 확인)
+session:
+  # 거래 가능 시간 - 릴별 차이 있음
+  # 기본: 09:00-23:00 (GMT+9), 주말 제외
+  start_hour: 9
+  end_hour: 23
+  timezone: "GMT+9"
+  exclude_weekends: true
+
+  # 경제지표 발표 필터 - 릴별 정책 다름
+  # 릴 2,6,7,8,11,12: 회피 / 릴 9: 참여 / 릴 10: 정지
+  news_filter_mode: "avoid"  # avoid | participate | pause
+
+  # 자동 추세 판정 주기 - 릴 6: 5-30분, 릴 8: 5분
+  trend_check_interval_min: 5
+
+  # ValPosition 타임프레임 - 릴 9 JPG 5.5초에서 M15, 릴 12 JPG 12.5초에서 M12 확인
+  val_position_timeframe: "M15"
+
+# 5. 4필터 시스템 (릴 9, 12에서 SessionFilter, ValPosition16 확인)
+# 실제 4필터 로직은 영상에서 코드로 확인되지 않음. 일반적인 OFSV3 구성으로 추정
+filters:
+  volume_filter:
+    enabled: true
+    condition: "volume > avg_volume * 1.2"  # 완화: 1.5 -> 1.2
+
+  trend_filter:
+    enabled: true
+    condition: "adx >= adx_threshold and ema_fast > ema_slow (long) or ema_fast < ema_slow (short)"
+
+  vp_filter:
+    enabled: true
+    condition: "price at VAH/VAL/POC touch zone"
+    # 터치 임계값 완화
+    touch_threshold_pct: 0.5  # 0.1% -> 0.5%
+
+  emotion_filter:
+    enabled: true
+    condition: "emotional_index in extreme_zones"
+    # 극단 구간 완화
+    extreme_fear_threshold: 30
+    extreme_greed_threshold: 70
+
+  # 필터 결합 방식 - 실전은 AND이나 백테스트용으로 OR 허용
+  # All-In Large: 4/4 AND, Safe Type: 2/4, Hands-Off: 3/4
+  combination: "WEIGHTED"
+  min_filters_required: 2  # 최소 2개 이상 통과
+  filter_weights:
+    volume: 1.0
+    trend: 1.5
+    vp: 1.0
+    emotion: 1.0
+
+# 6. 감정 지수 (릴 4, 5에서 해설, MFI(7) 확인)
+emotional_index:
+  # 공식 미확인. 릴 5에서 MFI(7) 사용 확인
+  # 추정: MFI(14) 또는 RSI 기반 0-100 스케일
+  indicator: "MFI"
+  period: 7
+  extreme_fear_threshold: 20
+  extreme_greed_threshold: 80
+
+# 7. 볼륨 프로파일 (릴 1, 2, 6, 12에서 확인)
+volume_profile:
+  # VAH/VAL/POC 계산 - 표준 VP 계산
+  lookback_periods: "session"  # 세션 단위 추정
+  vah_val_touch_threshold_pct: 0.1  # 0.1% 이내 터치로 간주
+
+# 8. 리스크 관리 (영상에서 직접 확인되지 않음. 일반적인 값 추정)
+risk:
+  max_position_pct_equity: 0.10      # 계좌 10% (All-In Large 기준)
+  max_daily_loss_pct: 0.03           # 일일 -3%
+  max_concurrent_positions: 3        # 동시 최대 3개
+  correlation_filter: true           # BTC/ETH 동방향 금지
+  account_stop_pct: 0.20             # 계좌 -20% 시 전체 정지 (추정)
+
+# 9. 심볼별 설정 (영상에서 XAUUSD.s, BTCUSD 등 확인)
+symbols:
+  XAUUSD.s:
+    tick_size: 0.01
+    volume_step: 0.01
+    volume_min: 0.01
+    volume_max: 100
+    contract_size: 100
+
+  BTCUSD:
+    tick_size: 0.1
+    volume_step: 0.001
+    volume_min: 0.001
+    volume_max: 10
+    contract_size: 1
+
+# 10. 백테스트 설정
+backtest:
+  start_date: "2024-01-01"
+  end_date: "2024-12-31"
+  timeframe: "M5"
+  commission_per_lot: 5.0
+  slippage_ticks: 1
+  initial_equity: 50000
