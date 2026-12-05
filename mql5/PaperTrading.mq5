@@ -18,7 +18,7 @@ input int     InpMagic        = 987654321;       // 매직 넘버
 input bool    InpDryRun       = true;            // DRY_RUN (항상 true)
 
 input group "=== Reel reconstruction ==="
-input ENUM_PAPER_PROFILE InpProfile = REEL_BREAKOUT;
+input ENUM_PAPER_PROFILE InpProfile = PHASE8H_TREND;
 input ENUM_REEL_ENTRY_POLICY InpReelEntryPolicy = REEL_ENTRY_NEXT_BAR_MARKET; // 진입 정책: 0=다음봉 시장가, 1=경계 재접촉 지정가, 2=봉중 돌파
 input int    InpReelLimitExpiryBars = 1;   // 지정가 만료 (봉 수): 1/3/5
 input int    InpReelLookback = 20;          // Inferred
@@ -49,9 +49,9 @@ input int     InpLeverage     = 500;             // 레버리지 (MT5 500x)
 input group "=== Regime (ADX) - Phase 8h ==="
 input int     InpAdxPeriod    = 14;              // ADX 기간
 input double  InpAdxThresh    = 30.0;            // ADX 임계값 (Phase 8h: 30으로 상향)
-input double  InpAdxPersistence = 20.0;          // ADX 지속성 (완화: 20으로 하향, Phase 8h: 25)
+input double  InpAdxPersistence = 25.0;          // ADX 지속성 (완화: 20으로 하향, Phase 8h: 25)
 input double  InpAtrMin        = 5.0;            // 최소 ATR (Phase 8h: 5)
-input double  InpAtrMax        = 50.0;           // 최대 ATR (완화: 50으로 상향, GOLD M15 ATR 종종 >25)
+input double  InpAtrMax        = 25.0;           // 최대 ATR (완화: 50으로 상향, GOLD M15 ATR 종종 >25)
 
 input group "=== Trend Regime (Phase 8h relaxed) ==="
 input int     InpTrendLookback   = 100;          // 브레이크아웃 룩백 (Phase 8h: 100)

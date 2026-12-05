@@ -609,7 +609,8 @@ private:
             // Execute the limit order
             double entry_price = FillPrice(order.LimitPrice, order.Direction);
             double stop_price, target_price;
-            double anchor = order.Direction > 0 ? order.LowerBoundary : order.UpperBoundary;
+            // Use the limit price (touched boundary) as anchor for bracket calculation
+            double anchor = order.LimitPrice;
             stop_price = PriceToTick(anchor - order.Direction * 0.8 * m_atr);
             target_price = PriceToTick(anchor + order.Direction * m_atr);
             
