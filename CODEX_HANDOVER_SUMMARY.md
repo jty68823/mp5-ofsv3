@@ -66,9 +66,28 @@
    - `InpReelLimitExpiryBars` (기본: 1)
 
 ### 컴파일 상태
-✅ **0 errors, 0 warnings** - `compile_test5.log` 확인
+✅ **0 errors, 0 warnings** - `compile_test.log` 확인
 
-### 다음 실험 계획 (Codex용)
+### TOUCH_LIMIT 백테스트 결과 (REEL_BREAKOUT, Expiry=1)
+| 지표 | 값 |
+|------|-----|
+| **초기 자본** | $10,000 |
+| **최종 자본** | $9,701.15 |
+| **순손익** | -$298.85 (-2.99%) |
+| **총 거래** | 666건 체결, 610건 만료, 1건 차단 |
+| **청산 방식** | BO_TP(익절) + STOP(손절) |
+| **체결가** | 경계 가격 ± 1틱 (매수 +0.01, 매도 -0.01) |
+
+### 검증된 플로우:
+1. `reel_touch_limit_queued` - 지정가 주문 큐에 추가
+2. `simulated_entry_touch_limit` - 가격 터치 시 체결 (EVT_FILL)
+3. `BO_TP` / `STOP` - TP/SL로 청산 (EVT_EXIT)
+4. `reel_touch_limit_expired` - 미체결 시 만료 처리
+
+---
+
+## 📊 다음 실험 계획 (Codex용)
+
 | 실험 | 내용 | 상태 |
 |------|------|------|
 | **1-B** | TOUCH_LIMIT with 1/3/5 bar expiry | 구현 완료, 테스트 필요 |
@@ -90,7 +109,7 @@
   - Symbol: EURUSD (올바름: GOLD/XAUUSD.s)
   - Deposit: $100 (올바름: $10,000)
   - Leverage: 1:100 (올바름: 1:500)
-  - `InpAtrMax=25.0` → **50.0으로 완화 필요**
+  - `InpAtrMax=25.0` → **50.0으로 완화 필요** (GOLD M15 ATR 종종 >25)
   - `InpAdxPersistence=25.0` → **20.0으로 완화 필요**
 
 ### 2. MT5 데모 트레이딩 연결 필요
@@ -99,7 +118,12 @@
 - 로그 경로 수정 완료: `TERMINAL_DATA_PATH + "\\MQL5\\Files\\OFSV3\\Logs\\"`
 - EA를 GOLD M15 차트에 다시 로드 필요 (Navigator에서 제거 후 재추가)
 
-### 3. 로그 파일 생성 확인 필요
+### 3. MT5 커맨드라인 파라미터 오버라이드 미작동
+- `/test` 실행 시 입력 파라미터가 EA 기본값으로 무시됨
+- **해결**: GUI Strategy Tester에서 직접 설정 또는 `.set` 파일 사용 권장
+- 기본값을 PHASE8H_TREND로 변경하고 재컴파일 완료
+
+### 4. 로그 파일 생성 확인 필요
 - 경로: `MQL5/Files/OFSV3/Logs/paper_GOLD_*.csv`
 - 컴파일된 `.ex5`를 MT5 Experts 디렉토리에 복사 완료
 
@@ -110,7 +134,8 @@
 ```
 ofsv3-research/
 ├── mql5/
-│   ├── PaperTrading.mq5          # 메인 EA (입력 파라미터 포함)
+│   ├── PaperTrading.mq5          # 메인 EA (입력 파라미터 포함, 기본값 PHASE8H_TREND)
+│   ├── PaperTrading_PHASE8H_TREND.set  # Phase 8h 엄격 파라미터 설정 파일
 │   └── Include/
 │       ├── Engine.mqh            # 핵심 트레이딩 엔진 (TOUCH_LIMIT 구현됨)
 │       ├── Logger.mqh            # 구조화된 CSV 로깅 (경로 수정됨)
@@ -122,7 +147,7 @@ ofsv3-research/
 ├── ReportTester-1.html           # 백테스트 리포트
 ├── ReportTester-2.html           # 0 trades 문제 리포트 (Issue #2)
 ├── ReportTester-75637029.html    # 데모 계좌 관련 리포트
-└── compile_test5.log             # 최신 컴파일 성공 로그
+└── compile_test.log              # 최신 컴파일 성공 로그
 ```
 
 ---
@@ -130,7 +155,7 @@ ofsv3-research/
 ## 🚀 다음 실행 단계 (Codex 인수인계)
 
 ### 즉시 실행 필요
-1. **백테스트 재실행** (올바른 설정으로)
+1. **백테스트 재실행** (올바른 설정으로 - GUI Strategy Tester 사용)
    ```
    Symbol: GOLD (XAUUSD.s)
    Period: M15
@@ -138,12 +163,13 @@ ofsv3-research/
    Leverage: 1:500
    Model: Every tick
    Profile: PHASE8H_TREND
-   InpAtrMax: 50.0
-   InpAdxPersistence: 20.0
+   InpAtrMax: 25.0 (Phase 8h 엄격) 또는 50.0 (완화)
+   InpAdxPersistence: 25.0 (Phase 8h 엄격) 또는 20.0 (완화)
    InpRiskPerTradePct: 0.25
    InpMaxDailyLossPct: 1.0
    InpMaxEquityDrawdownPct: 5.0
    InpMaxPositions: 3
+   InpReelEntryPolicy: NEXT_BAR_MARKET (0) - baseline
    ```
 
 2. **MT5에서 EA 리로드**
@@ -199,9 +225,28 @@ ofsv3-research/
 3. **실험 1-B부터 시작** - `InpReelEntryPolicy=1`, `InpReelLimitExpiryBars=1`로 백테스트
 4. **문제 발생 시** - GitHub Issue #2 참조 (백테스트 0건 문제)
 5. **로그 분석** - `paper_GOLD_*.csv`에서 EVT_SIGNAL, EVT_FILL, EVT_EXIT 이벤트 추적 가능
+6. **MT5 GUI 필수** - 커맨드라인 파라미터 오버라이드 미작동, Strategy Tester GUI에서 직접 설정 필요
+
+---
+
+## 📌 중요 참고사항
+
+### 백테스트 히스토리 데이터 범위
+- MT5에서 GOLD M15 히스토리: 2025.01.02 ~ 2025.12.31 (약 1년)
+- 2024년 데이터 부족으로 `/from:2024.01.01` 지정 시 2025년부터만 테스트됨
+- 실제 테스트 기간: 2025년 1월 ~ 12월 (약 21,869봉)
+
+### Phase 8h 엄격 vs 완화 파라미터 비교 필요
+| 파라미터 | 엄격 (Phase 8h 원본) | 완화 (현재 기본값) |
+|----------|---------------------|-------------------|
+| InpAtrMax | 25.0 | 50.0 |
+| InpAdxPersistence | 25.0 | 20.0 |
+
+**추천**: 둘 다 테스트하여 거래 횟수와 PF 비교
 
 ---
 
 **Prepared by**: Claude Code  
 **For**: Codex verification & optimization  
-**Branch**: main (latest: bd5315f)
+**Branch**: main (latest: 3406c95)  
+**GitHub**: https://github.com/jty68823/mp5-ofsv3

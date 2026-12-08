@@ -6,7 +6,7 @@ InpTimeframe=15
 InpMagic=987654321
 InpDryRun=true
 
-InpProfile=2
+InpProfile=0
 InpReelEntryPolicy=0
 InpReelLimitExpiryBars=1
 InpReelLookback=20
